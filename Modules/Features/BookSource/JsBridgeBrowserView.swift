@@ -575,6 +575,23 @@ struct LegadoReviewBrowserView: View {
     }
     @Environment(\.colorScheme) private var colorScheme
 
+    /// 浏览器原网页模式（forceWebPage 的角色卡/彩蛋，或设置里选「显示原网页」）。
+    /// 外层呈现容器据此走上游那种系统 .sheet——网页上方不压任何自定义手势层，
+    /// 配图/默认/排序等标签天然可点。native 玻璃评论模式不受影响。
+    var prefersWebPresentation: Bool {
+        Self.prefersWebPresentation(target: target, configurationJSON: configurationJSON)
+    }
+
+    /// 静态版：呈现容器在构造 view 前可用 target 直接判断，不依赖 @State 时机。
+    static func prefersWebPresentation(
+        target: ReaderHTMLUtilities.ReviewTarget,
+        configurationJSON: String? = nil
+    ) -> Bool {
+        let json = configurationJSON ?? target.sourceBrowserPage?.configurationJSON ?? ""
+        if SourceBrowserPresentationConfiguration(json: json).forceWebPage { return true }
+        return NativeReviewPanelStyleStore.shared.displayMode == .web
+    }
+
     init(
         target: ReaderHTMLUtilities.ReviewTarget,
         backdrop: UIImage? = nil,

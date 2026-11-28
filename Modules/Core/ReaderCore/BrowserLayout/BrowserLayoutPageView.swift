@@ -838,6 +838,8 @@ final class BrowserLayoutPageViewController: UIViewController,
     private var mediaAccessibilityActions: [UIAccessibilityCustomAction] = []
     /// 当前的段评面板（自定义实时玻璃覆盖层，不是系统 sheet）。
     private var reviewPanel: ReviewPanelOverlayController?
+    /// 浏览器原网页模式用的系统 sheet（照抄上游），web 模式只用它，不建 overlay。
+    private weak var reviewSheetHost: UIViewController?
 
     init(
         globalPageIndex: Int,
@@ -925,15 +927,33 @@ final class BrowserLayoutPageViewController: UIViewController,
     /// `ReviewPanelOverlayController` attaches the panel to the reader's own view tree with
     /// `usesOuterGlass: true`, so its glass samples the live book page exactly like CoreText.
     func presentReview(_ target: ReaderHTMLUtilities.ReviewTarget) {
+        // Web/source page: mirror upstream exactly — a plain system .sheet with no custom
+        // gesture layer over the web view, so the page's own controls stay tappable.
+        let isWebPage = LegadoReviewBrowserView.prefersWebPresentation(target: target)
         let view = LegadoReviewBrowserView(
             target: target,
             backdrop: nil,
             usesOuterGlass: true
         ) { [weak self] _ in
-            self?.dismiss(animated: true)
+            self?.dismissReviewPanel()
         }
-        // A previous panel may still be attached (source switch / consecutive taps): drop it
-        // without animation so two layers of glass never stack.
+        if isWebPage {
+            let host = UIHostingController(rootView: view)
+            host.view.backgroundColor = .clear
+            host.view.isOpaque = false
+            reviewSheetHost = host
+            if let sheet = host.sheetPresentationController {
+                sheet.detents = [.medium(), .large()]
+                sheet.prefersGrabberVisible = true
+                sheet.prefersEdgeAttachedInCompactHeight = true
+                sheet.largestUndimmedDetentIdentifier = .large
+            }
+            let presenter = ReviewPanelOverlayController.topPresentedViewController(in: self.view.window) ?? self
+            presenter.present(host, animated: true)
+            return
+        }
+
+        // Native glass comments: keep the fork's live-glass overlay untouched.
         reviewPanel?.view.removeFromSuperview()
         reviewPanel?.removeFromParent()
         reviewPanel = nil
@@ -943,6 +963,16 @@ final class BrowserLayoutPageViewController: UIViewController,
         reviewPanel = panel
         let host = ReviewPanelOverlayController.topPresentedViewController(in: self.view.window) ?? self
         panel.present(in: host)
+    }
+
+    /// Dismiss whichever panel is open: system sheet (web) or custom overlay (native).
+    private func dismissReviewPanel() {
+        if let host = reviewSheetHost {
+            reviewSheetHost = nil
+            host.dismiss(animated: true)
+            return
+        }
+        reviewPanel?.dismissPanel()
     }
 
     /// Full-screen zoomable preview for a tapped image fragment — reuses the

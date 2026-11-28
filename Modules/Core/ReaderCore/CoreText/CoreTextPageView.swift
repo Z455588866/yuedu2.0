@@ -2791,11 +2791,11 @@ final class CoreTextPageViewController: UIViewController, ReaderBookmarkRibbonHo
             }
             return
         }
-        // **不用系统 sheet**：系统的呈现容器在真机上挂着一层不透明装饰
-        // （Liquid Glass 底 + 白雾），面板里的材质采样到的是那层白，不是阅读页
-        // ——半屏白、全屏更白、滑杆怎么拉都没变化。系统每次档位切换都会重建
-        // 那层，清理治不好。这里把面板直接挂到阅读页自己的视图上，同一渲染树，
-        // 玻璃采样的就是下面那张真实书页。
+        // ★ 浏览器原网页模式（forceWebPage 角色卡/彩蛋、或设置里选「显示原网页」）：
+        //   照抄上游——系统 .sheet（UIPresentationController + detents + grabber），
+        //   网页上方没有任何自定义手势层，配图/默认/排序等标签天然可点。
+        //   native 玻璃评论模式仍走下面的 ReviewPanelOverlayController，一点不动。
+        let isWebPage = LegadoReviewBrowserView.prefersWebPresentation(target: target)
         let view = LegadoReviewBrowserView(
             target: target,
             backdrop: nil,
@@ -2803,6 +2803,24 @@ final class CoreTextPageViewController: UIViewController, ReaderBookmarkRibbonHo
         ) { [weak self] _ in
             self?.dismissReviewSheet()
         }
+        if isWebPage {
+            let host = UIHostingController(rootView: view)
+            host.view.backgroundColor = .clear
+            host.view.isOpaque = false
+            reviewSheetHost = host
+            if let sheet = host.sheetPresentationController {
+                sheet.detents = [.medium(), .large()]
+                sheet.prefersGrabberVisible = true
+                sheet.prefersEdgeAttachedInCompactHeight = true
+                sheet.largestUndimmedDetentIdentifier = .large
+            }
+            // 关掉系统 sheet 自带的点击背景关闭：面板外点按由阅读页自己处理。
+            let hostForPresent = ReviewPanelOverlayController.topPresentedViewController(in: self.view.window) ?? self
+            hostForPresent.present(host, animated: true)
+            return
+        }
+
+        // native 玻璃评论模式：沿用 fork 的自定义 overlay，玻璃实时采样 + 拖拽 + 左滑退出。
         // 上一张面板若还挂着（换源/连续点开），先无动画清掉，避免叠两层玻璃。
         if let stale = reviewPanel {
             stale.view.removeFromSuperview()
@@ -2813,11 +2831,6 @@ final class CoreTextPageViewController: UIViewController, ReaderBookmarkRibbonHo
             self?.reviewPanel = nil
         }
         reviewPanel = panel
-        // 挂到**阅读器最外层**，不是这一页：垫在翻页容器子树里时，翻页容器的点击
-        // 分区手势（中央=呼菜单）会连面板上的点按一起收——点一下面板，面板收了、
-        // 底部栏也弹出来；菜单本身又是 SwiftUI 层级，反过来盖在面板上。挂到最外层
-        // 视图上，面板永远盖过菜单，点按也到不了翻页手势；玻璃采样的仍是同一窗口
-        // 下的真实书页。
         let host = ReviewPanelOverlayController.topPresentedViewController(in: self.view.window) ?? self
         panel.present(in: host)
     }
@@ -2864,7 +2877,13 @@ final class CoreTextPageViewController: UIViewController, ReaderBookmarkRibbonHo
     private func dismissReviewSheet() {
         reviewOutsideTapView?.removeFromSuperview()
         reviewOutsideTapView = nil
-        reviewSheetHost = nil
+        // 系统 sheet 分支（浏览器原网页）：在 presented 控制器上 dismiss，只关这一层。
+        if let host = reviewSheetHost {
+            reviewSheetHost = nil
+            host.dismiss(animated: true)
+            return
+        }
+        // native 玻璃面板分支：自定义 overlay 的收起动画。
         reviewPanel?.dismissPanel()
     }
 
