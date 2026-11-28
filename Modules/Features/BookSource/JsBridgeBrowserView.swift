@@ -186,6 +186,9 @@ struct SourceBrowserPresentationConfiguration: Equatable {
     var skipCollapsed = false
     var isHideable = true
     var expandedCornersRadius: Double?
+    /// 书源标记 `forceWebPage`：这类页面（角色卡/彩蛋等普通网页）在磨砂面板里
+    /// 直接显示书源原网页，不走评论抓取——否则抓不到评论会停在“评论还在路上”。
+    var forceWebPage = false
 
     init(json: String) {
         guard let data = json.data(using: .utf8),
@@ -204,6 +207,7 @@ struct SourceBrowserPresentationConfiguration: Equatable {
            value.doubleValue <= 120 {
             expandedCornersRadius = value.doubleValue
         }
+        if let value = object["forceWebPage"] as? Bool { forceWebPage = value }
         // `hardwareAccelerated` is accepted as a no-op: WKWebView already uses
         // accelerated compositing and iOS exposes no per-page switch for it.
     }
@@ -561,7 +565,13 @@ struct LegadoReviewBrowserView: View {
     /// 设置页的「显示模式」决定默认显示原生卡片还是书源原网页。
     private var nativeStyle: NativeReviewPanelStyleStore { .shared }
     private var effectiveShowsSourcePage: Bool {
-        sourcePageOverride ?? (nativeStyle.displayMode == .web)
+        // 用户本次手动切换优先；否则书源标记 forceWebPage 的页面（角色卡/彩蛋等
+        // 普通网页）强制显示原网页，不抓评论；再否则跟随设置里的显示模式。
+        if let override = sourcePageOverride { return override }
+        if SourceBrowserPresentationConfiguration(json: configurationJSON).forceWebPage {
+            return true
+        }
+        return nativeStyle.displayMode == .web
     }
     @Environment(\.colorScheme) private var colorScheme
 
