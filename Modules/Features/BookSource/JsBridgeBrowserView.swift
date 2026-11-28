@@ -700,28 +700,8 @@ struct LegadoReviewBrowserView: View {
                 )
             }
         }
-        .overlay(alignment: .topTrailing) {
-            if grabbed != nil || hasTimedOut {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        sourcePageOverride = !effectiveShowsSourcePage
-                    }
-                } label: {
-                    Image(systemName: effectiveShowsSourcePage ? "text.bubble" : "globe")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(DSColor.textSecondary)
-                        .padding(7)
-                        .background(.ultraThinMaterial, in: Circle())
-                        .overlay(
-                            Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5)
-                        )
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 10)
-                .padding(.trailing, 12)
-                .accessibilityLabel(effectiveShowsSourcePage ? localized("用卡片显示") : localized("显示原网页"))
-            }
-        }
+        // 切换面板模式的小地球/气泡按钮已按需求移除：
+        // 浏览器面板（书源原网页）走上游原版那样纯净显示，用户不再需要临时切换。
         // 面板背景保持透明：玻璃由外层负责（阅读器用窗口级实时玻璃；
         // 其它入口用下层 tint）。这里任何材质都会在采样失败时渲染成不透明白。
         .presentationBackground { Color.clear }
@@ -1229,7 +1209,12 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
         ))
 
         let wv = WKWebView(frame: .zero, configuration: config)
-        if transparentBackground {
+        // 书源原网页模式（web）必须与上游原版一致：WebView 保持不透明、页面原样
+        // 显示，不注入任何改样式/抓评论的脚本 —— 那套脚本是给「玻璃卡片」模式用的，
+        // 在可见网页上会把底色刷透明、给吸顶栏加 z-index，正是「标签点不动 + 引用句
+        // 重叠」的根因。native 玻璃模式下网页是隐藏的（原生卡片盖在上面），注入照旧。
+        let isPureWebPage = webModeActive
+        if transparentBackground && !isPureWebPage {
             // 段评面板盖在阅读器上：WebView 自己那层白底不清掉就会整片不透明。
             wv.isOpaque = false
             wv.backgroundColor = .clear
@@ -1246,7 +1231,7 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
         }
         // 段评抓取：脚本在 documentEnd 跑（页面自己的渲染已经完成），
         // 之后靠 MutationObserver 跟着「滚动加载更多」补抓。
-        if grabsComments {
+        if grabsComments && !isPureWebPage {
             context.coordinator.commentsGrabHandler = onCommentsGrabbed
             config.userContentController.addScriptMessageHandler(
                 context.coordinator,
@@ -1261,7 +1246,7 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
         }
         // 段评与互动样式：排在透明背景脚本之后注入，样式表在运行时追加到 head
         // 末尾，同优先级下后写的 !important 规则盖得住透明脚本清底色的规则。
-        if !customCSSScript.isEmpty {
+        if !customCSSScript.isEmpty && !isPureWebPage {
             config.userContentController.addUserScript(WKUserScript(
                 source: customCSSScript,
                 injectionTime: .atDocumentStart,
