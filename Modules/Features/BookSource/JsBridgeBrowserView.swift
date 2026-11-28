@@ -575,14 +575,6 @@ struct LegadoReviewBrowserView: View {
     }
     @Environment(\.colorScheme) private var colorScheme
 
-    /// 浏览器面板（书源原网页 / forceWebPage 角色卡·彩蛋）标记。
-    /// 外层呈现容器据此收起顶部拖拽遮罩，让网页自己的标签栏能点到——
-    /// 与上游原版纯 `.sheet` 一致：网页元素上方不压任何拦截层。
-    var prefersWebPresentation: Bool {
-        if SourceBrowserPresentationConfiguration(json: configurationJSON).forceWebPage { return true }
-        return nativeStyle.displayMode == .web
-    }
-
     init(
         target: ReaderHTMLUtilities.ReviewTarget,
         backdrop: UIImage? = nil,

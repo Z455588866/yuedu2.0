@@ -3000,10 +3000,6 @@ final class ReviewPanelOverlayController: UIViewController, UIGestureRecognizerD
     private let grabber = UIView()
     /// 顶部拖拽区：上拉全屏、下拉收起。只占把手那一带，列表照常滚动。
     private let dragArea = UIView()
-    /// 浏览器原网页模式：拖拽区只保留把手那一小条，且点按不触发展开——
-    /// 与上游原版纯 `.sheet` 一样，网页上方的元素（配图/默认/排序等标签）能正常点击。
-    /// native 玻璃评论模式保持原来的 44pt + 点按展开不变。
-    private let isWebPagePanel: Bool
 
     private var currentHeight: CGFloat = 0
     private var panStartHeight: CGFloat = 0
@@ -3049,7 +3045,6 @@ final class ReviewPanelOverlayController: UIViewController, UIGestureRecognizerD
     init(content: LegadoReviewBrowserView, onDismiss: @escaping () -> Void) {
         self.content = UIHostingController(rootView: content)
         self.onDismiss = onDismiss
-        self.isWebPagePanel = content.prefersWebPresentation
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -3102,18 +3097,11 @@ final class ReviewPanelOverlayController: UIViewController, UIGestureRecognizerD
         dragArea.addGestureRecognizer(
             UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
         )
-        // 浏览器原网页模式：不挂「点按展开」手势——否则点网页顶部的标签栏会误触发展开。
-        // 保留拖拽（把手上拉/下拉仍可用），仅去掉 tap。native 玻璃模式两种手势都在。
-        if !isWebPagePanel {
-            dragArea.addGestureRecognizer(
-                UITapGestureRecognizer(target: self, action: #selector(toggleDetent))
-            )
-        }
+        dragArea.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(toggleDetent))
+        )
         // 按住面板向左滑退出：挂在整块 card 上， delegate 里只放行横向占优的手势。
-        // 浏览器原网页模式不挂——左滑归网页自己处理，避免抢走手势。
-        if !isWebPagePanel {
-            card.addGestureRecognizer(swipeOffPan)
-        }
+        card.addGestureRecognizer(swipeOffPan)
     }
 
     /// 挂到阅读页视图上，从底部升到半屏。
@@ -3210,10 +3198,7 @@ final class ReviewPanelOverlayController: UIViewController, UIGestureRecognizerD
         tint.frame = card.bounds
         content.view.frame = card.bounds
         grabber.frame = CGRect(x: (card.bounds.width - 36) / 2, y: 6, width: 36, height: 5)
-        // 浏览器原网页模式：拖拽区只留把手那一小条（~20pt），网页顶部的
-        // 「全部/配图/默认」等标签栏不再被盖住，点击直达网页。native 玻璃模式仍 44pt。
-        let dragHeight: CGFloat = isWebPagePanel ? 20 : 44
-        dragArea.frame = CGRect(x: 0, y: 0, width: card.bounds.width, height: dragHeight)
+        dragArea.frame = CGRect(x: 0, y: 0, width: card.bounds.width, height: 44)
         applyTint()
     }
 
