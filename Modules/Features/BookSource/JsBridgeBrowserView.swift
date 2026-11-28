@@ -1603,6 +1603,20 @@ struct JsBridgeBrowserRepresentable: UIViewRepresentable {
                 self?.bridge?.progress = 1
             }
             setPhase(.finished)
+            // 页面脚本（含 __ydSetWebMode / __ydSetAutoLoad）是 atDocumentStart 注入的，
+            // updateUIView 在 webView 尚未加载时下发的那一次会打到空函数、丢失状态。
+            // 页面就绪后按 coordinator 记住的目标值重新下发一次，幂等，确保 web 模式的
+            // 纸底/吸顶栏垫底和原生模式的自动加载开关真正生效。
+            if let webMode = appliedWebMode {
+                webView.evaluateJavaScript(
+                    "(window.__ydSetWebMode||function(){})(\(webMode ? "true" : "false"))"
+                )
+            }
+            if let autoLoad = appliedAutoLoad {
+                webView.evaluateJavaScript(
+                    "(window.__ydSetAutoLoad||function(){})(\(autoLoad ? "true" : "false"))"
+                )
+            }
             syncCookiesAndDismiss(from: webView, completion: nil)
             if finishesWhenChallengeClears {
                 checkCloudflareChallenge(in: webView)

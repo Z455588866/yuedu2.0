@@ -95,6 +95,7 @@ enum IslandReviewPanel {
             function installAll() {
                 install();
                 clearShellBackdrops();
+                if (window.__ydWebModeOn) applyStickyBackdrop();
             }
 
             installAll();
@@ -107,10 +108,35 @@ enum IslandReviewPanel {
                z-index:-1 的半透纸底（fixed），内容全部浮在它上面，
                玻璃 tint 仍能透出一点；切回原生卡片时移除。 */
             var SCRIM_ID = '__yd_web_scrim__';
+            var STICKY_STYLE_ID = '__yd_web_sticky_style__';
             var SCRIM_COLOR = MODE === 'dark'
                 ? 'rgba(16,16,16,0.92)'
                 : 'rgba(248,248,248,0.94)';
+            // 吸顶栏（引用的那句话所在的 sticky 容器）必须与纸底同色且不透明。
+            // 起点评论页把引用块 #title.quote-card 放在 #stickyWrapper.sticky-bar 里，
+            // 下滑时整个栏吸顶；书源给它是透明底（毛玻璃效果），下面的评论滚上来
+            // 就直接穿透叠在引用句上 —— 这就是「引用的话下滑重叠」的根因。
+            var STICKY_COLOR = MODE === 'dark'
+                ? 'rgb(16,16,16)'
+                : 'rgb(248,248,248)';
+
+            // 评论列表是页面脚本异步渲染的，节点会在页面 ready 后陆续插入；
+            // clearShellBackdrops 又可能把吸顶容器写成 transparent !important。
+            // 这里用内联 !important 覆盖回去（后写胜出），installAll 在多个时机
+            // 反复运行，能兜住晚到的节点。CSS 规则负责覆盖之后动态插入的元素。
+            function applyStickyBackdrop() {
+                var sels = '.sticky-bar,#stickyWrapper,[class*="sticky-bar"],.quote-card,#title';
+                var els = document.querySelectorAll(sels);
+                for (var i = 0; i < els.length; i++) {
+                    try {
+                        els[i].style.setProperty('background-color', STICKY_COLOR, 'important');
+                        els[i].style.setProperty('z-index', '10', 'important');
+                    } catch (e) {}
+                }
+            }
+
             window.__ydSetWebMode = function (on) {
+                window.__ydWebModeOn = !!on;
                 try {
                     var el = document.getElementById(SCRIM_ID);
                     if (on) {
@@ -122,8 +148,21 @@ enum IslandReviewPanel {
                                 'background-color:' + SCRIM_COLOR + ' !important;');
                             (document.body || document.documentElement).appendChild(el);
                         }
-                    } else if (el && el.parentNode) {
-                        el.parentNode.removeChild(el);
+                        var ss = document.getElementById(STICKY_STYLE_ID);
+                        if (!ss) {
+                            ss = document.createElement('style');
+                            ss.id = STICKY_STYLE_ID;
+                            (document.head || document.documentElement).appendChild(ss);
+                        }
+                        ss.textContent =
+                            '.sticky-bar,#stickyWrapper,[class*="sticky-bar"],.quote-card,#title{'
+                            + 'background-color:' + STICKY_COLOR + ' !important;'
+                            + 'z-index:10 !important;}';
+                        applyStickyBackdrop();
+                    } else {
+                        if (el && el.parentNode) el.parentNode.removeChild(el);
+                        var ss2 = document.getElementById(STICKY_STYLE_ID);
+                        if (ss2 && ss2.parentNode) ss2.parentNode.removeChild(ss2);
                     }
                 } catch (e) {}
             };
