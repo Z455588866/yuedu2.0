@@ -946,36 +946,40 @@ enum ReviewCommentGrabber {
   }
 
   /* ---------- 适配器 -1：遇见 / 起点的「作家说」 ----------
-   * paragraphId=-10 时服务器只返回 authorActivity，页面渲染一张
-   *   section.author-speak-card
-   *     .author-speak-header > .author-speak-badge + img + .author-speak-name
-   *     .author-speak-content
-   * 没有任何 .li 评论卡片，所以其它适配器全部落空 —— 这正是「作者说
-   * 还显示旧版网页」的原因。这里把它做成一条作者卡片。
+   * view=author 时共享评论站（qd1314 等）由 script.js 前端渲染：
+   *   #authorContent
+   *     .author-hero > img.author-av(头像) + .min-w-0 > .font-semibold(作者名)
+   *     .author-body(作者正文) + .author-expect(求月票) + .author-rec-item(推荐书)
+   *   #authorReplyList > .comment-card(读者回复，字段与 cardpage 完全一致)
+   * 旧版选择器 .author-speak-card/.author-speak-name 已全站失效，玻璃面板
+   * 因此抓不到、退回旧网页。这里按当前真实结构抓作者卡片 + 读者回复。
    */
   function adaptAuthorSay() {
-    var card = document.querySelector('.author-speak-card, #authorSpeakCard');
-    if (!card) return null;
-    var nameEl = card.querySelector('.author-speak-name');
+    var contentBox = document.getElementById('authorContent');
+    var hero = contentBox && contentBox.querySelector('.author-hero');
+    if (!hero) return null;
+    var out = [];
+
+    /* 作者卡片本体 */
+    var nameEl = hero.querySelector('.font-semibold span');
     var user = txt(nameEl) || '本书作者';
-    var av = card.querySelector('.author-speak-header img') || card.querySelector('img');
-    var bodyEl = card.querySelector('.author-speak-content');
+    var av = hero.querySelector('img.author-av') || hero.querySelector('img');
+    var bodyEl = contentBox.querySelector('.author-body');
     var images = [];
     var content = bodyContent(bodyEl, images);
-    if (!content && !images.length) return null;
-    return {
-      adapter: 'author',
-      title: '作家说',
-      subtitle: '',
-      segments: [],
-      context: '',
-      items: [{
+    var expect = contentBox.querySelector('.author-expect');
+    var expectText = expect ? txt(expect) : '';
+    if (expectText && content.indexOf(expectText) < 0) {
+      content = content ? (content + '\n' + expectText) : expectText;
+    }
+    if (content || images.length) {
+      out.push({
         id: 'author-say',
         user: user,
         avatar: av ? abs(av.getAttribute('src')) : '',
         level: 0,
         levelText: '',
-        badge: '',
+        badge: '作者',
         meta: '',
         quote: '',
         segment: '',
@@ -987,7 +991,81 @@ enum ReviewCommentGrabber {
         replyTo: '',
         isAuthor: true,
         replies: []
-      }]
+      });
+    }
+
+    /* 读者回复：结构与 cardpage 的 .comment-card 一致，逐条抓 */
+    var cards = document.querySelectorAll('#authorReplyList .comment-card');
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i];
+      var imgs = [];
+      var tx = c.querySelector('.comment-text');
+      var cc = tx ? bodyContent(tx, imgs) : '';
+      var cimg = c.querySelector('img.comment-img');
+      if (cimg) {
+        var cs = abs(cimg.getAttribute('src') || cimg.getAttribute('data-src'));
+        if (cs) imgs.push(cs);
+      }
+      if (!cc && !imgs.length) continue;
+      var cAv = c.querySelector('.avatar-wrap img.avatar');
+      var row = c.querySelector('.mt-2.flex.justify-between');
+      var meta = '', likes = 0;
+      if (row) {
+        meta = row.firstElementChild ? txt(row.firstElementChild) : '';
+        var ls = row.querySelector('span.flex.items-center') || row.lastElementChild;
+        if (ls) likes = pickNumbers(txt(ls))[0] || 0;
+      }
+      var au = c.querySelector('audio[src]');
+      /* 楼中楼 */
+      var subs = c.querySelectorAll('.reply-item'), replies = [];
+      for (var r = 0; r < subs.length; r++) {
+        var sd = subs[r], simgs = [];
+        var stx = sd.querySelector('.comment-text');
+        var sc = stx ? bodyContent(stx, simgs) : '';
+        var rm = sc.match(/^回复\s*@?(.+?)：([\s\S]*)$/);
+        var rto = '';
+        if (rm) { rto = rm[1].trim(); sc = rm[2]; }
+        var sav = sd.querySelector('img.avatar');
+        replies.push({
+          id: 'a' + i + '_' + r,
+          user: txt(sd.querySelector('.user-name')) || '书友',
+          avatar: sav ? abs(sav.getAttribute('src')) : '',
+          content: sc.trim(),
+          images: simgs,
+          replyTo: rto
+        });
+      }
+      var toggle = c.querySelector('.reply-toggle');
+      var rc = toggle ? (pickNumbers(txt(toggle))[0] || 0) : 0;
+      if (replies.length) rc = Math.max(rc, replies.length);
+      out.push({
+        id: c.getAttribute('data-review-id') || ('a' + i),
+        user: txt(c.querySelector('.user-name')) || '书友',
+        avatar: cAv ? abs(cAv.getAttribute('src')) : '',
+        level: 0,
+        levelText: '',
+        badge: '',
+        meta: meta,
+        quote: '',
+        segment: '',
+        content: cc,
+        images: imgs,
+        voice: au ? abs(au.getAttribute('src')) : '',
+        likes: likes,
+        replyCount: rc,
+        replyTo: '',
+        replies: replies
+      });
+    }
+
+    if (!out.length) return null;
+    return {
+      adapter: 'author',
+      title: '作家说',
+      subtitle: '',
+      segments: [],
+      context: '',
+      items: out
     };
   }
 
