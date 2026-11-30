@@ -16,6 +16,10 @@ struct ModuleRichIntro: Hashable, Sendable {
 }
 
 /// 按书名+作者，取"第一个给出富简介的模块"，顺序同 资料来源。
+/// @MainActor 与 WorkRelated/WorkReviews 同类 loader 一致：库/顺序单例与 Ask 闭包
+/// 都是 main-actor 隔离的，枚举必须整体隔离，否则其 .shared 默认参数在
+/// nonisolated 上下文会被 Swift 6 并发检查拒绝（Xcode 26.4 编译错误）。
+@MainActor
 enum ModuleRichIntroLoader {
     typealias Ask = @MainActor (RuleModule, WorkReviewQuery) async throws -> ModuleRichIntro?
 
