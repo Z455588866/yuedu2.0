@@ -310,9 +310,10 @@ struct WorkDetailView: View {
                 // Hero → 简介 → 作品关联 → 作品资讯 (maintainer, 2026-10-12): the first half serves
                 // reading and finding more, the end looking things up. No section without data.
                 if let intro {
-                    // Never a book source's own description: a book-source version draws its
-                    // own page. Legado's formats are not read here (decision 33).
-                    BookDetailIntroSection(text: intro.string, isExpanded: $introExpanded, readsSourceFormats: false,
+                    // [MOD-INTRO-RICH] 让模块简介也能渲染 Legado 富格式（<usehtml>/<md>/<useweb>）。
+                    // 纯文本 intro 经 BookIntroContent 判定仍为 .plain，显示与改动前完全一致；
+                    // 只有以富格式前缀开头的简介才会渲染为图卡。恢复原状见改动说明文档。
+                    BookDetailIntroSection(text: intro.string, isExpanded: $introExpanded, readsSourceFormats: true,
                                            isUnavailable: intro.isUnavailable, links: heroLinks)
                 }
                 if let reason = route.recommendationReason {

@@ -1191,6 +1191,28 @@ struct ReaderView: View {
             isTXT: book?.resolvedPipelineKind == .txt, indexReady: txtIndexReady
         ) else { return }
         let newChapter = visiblePosition?.spineIndex ?? engine.charOffset(forPage: newPage).spineIndex
+
+        // 跳章竞态守卫（对应 diagnostics 里的 G2「章节位置无故跳动」）：
+        // 一次显式跳章在途时（externalTargetPosition 尚未清空 = 目标章还没真正落地），
+        // 旧页 VC 会因异步排版完成回调 onPageChanged，带着它自己 stale 的
+        // visiblePosition（或 offsets 重建期用全局页码反查出的错误章）走到这里。若照常
+        // 处理，下面的 moveReaderSession(.settledPage) -> engine.updateReadingPosition
+        // 会把刚跳到的目标章 readingAnchor 拉回旧章 —— 日志里的 ch749→ch747、
+        // ch646→ch685 就是这么来的（用户点上一章/下一章时偶发）。
+        //
+        // 只忽略「离目标章 2 章以上」的 settle：这正是诊断系统认定无故跳动的阈值，
+        // 也覆盖可见页反查整个错章的情况。相邻章（±1）放行 —— 万一目标章排版失败、
+        // externalTarget 滞留，用户依然能正常往前/往后翻页，不会因为守卫而翻不动。
+        // 目标章自己的 settle 章号相等，同样放行；落地后 handleChapterReady 会清空
+        // externalTarget。没有任何在途跳转时本守卫完全不生效。
+        if let jumpTarget = readerSessionCoordinator?.externalTargetPosition,
+           abs(newChapter - jumpTarget.spineIndex) > 1 {
+            progressTrace(
+                "onPageChanged ignoreStaleSettle page=\(newPage) chapter=\(newChapter) jumpTarget=\(jumpTarget.spineIndex)"
+            )
+            return
+        }
+
         let chapterChanged = newChapter != currentChapterIndex
 
         currentChapterIndex = newChapter

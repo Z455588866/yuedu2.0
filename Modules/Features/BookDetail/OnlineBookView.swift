@@ -51,6 +51,8 @@ struct OnlineBookView: View {
     @StateObject private var genres = SourceGenreLinks()
     /// 读者评论: what a module's readers wrote about the book (`WorkReviews`).
     @StateObject private var reviews = WorkReviewsModel()
+    /// [MOD-RICH-INTRO] 模块为任意书（含书源书）提供的富简介 <usehtml>，优先显示在简介区。
+    @StateObject private var moduleRichIntro = ModuleRichIntroModel()
     /// 作者其他作品: the source's own search for the author (`AuthorWorksRequest.source`).
     @StateObject private var authorWorks = AuthorWorksModel()
     @State private var pendingChapterSelection: Int?
@@ -283,7 +285,19 @@ struct OnlineBookView: View {
                 source: heroSource
             )
         } content: {
-            if let intro = shown.intro {
+            // [MOD-RICH-INTRO] 模块的富简介 <usehtml> 优先于书源简介；图卡点击走 WebView 内联脚本，
+            // 不经过书源 jsLib（故 onAction 传 nil、baseURL 传模块记录的站点根）。
+            if let rich = moduleRichIntro.rich {
+                BookDetailIntroSection(
+                    text: rich.intro,
+                    isExpanded: $introExpanded,
+                    baseURL: nil,
+                    onAction: nil,
+                    readsSourceFormats: true,
+                    isUnavailable: false,
+                    links: linksGenres ? sourceLinks.links(for: tags) : []
+                )
+            } else if let intro = shown.intro {
                 BookDetailIntroSection(
                     text: intro.text,
                     isExpanded: $introExpanded,
@@ -460,6 +474,8 @@ struct OnlineBookView: View {
                 .resumeChapterIndex(of: id)
         }
         .task(id: reviewsQuery) { await reviews.load(reviewsQuery) }
+        // [MOD-RICH-INTRO] 同一书名+作者问模块拿富简介，命中则优先显示在简介区。
+        .task(id: reviewsQuery) { await moduleRichIntro.load(reviewsQuery) }
         .task(id: authorWorksRequest) { await authorWorks.load(authorWorksRequest, store: bookStore) }
         .task(id: genreLoadKey) {
             guard let key = genreLoadKey else { return }
