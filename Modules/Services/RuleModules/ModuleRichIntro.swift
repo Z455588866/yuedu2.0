@@ -60,8 +60,9 @@ enum ModuleRichIntroLoader {
         let provider = ModuleProvider(module: module)
         let records = try await ModuleReviewProvider(provider: provider).records(for: query)
         for record in records.prefix(3) {
-            guard !record.item.isEmpty else { continue }
-            if let detail = try await provider.bookDetail(url: record.item),
+            // records(for:) 返回 [RuleListItem]，详情 URL 字段是 bookUrl（同 WorkRelated）。
+            guard !record.bookUrl.isEmpty else { continue }
+            if let detail = try await provider.bookDetail(url: record.bookUrl),
                !detail.intro.isEmpty, BookIntroContent.usesPrefixMode(detail.intro) {
                 return ModuleRichIntro(moduleID: module.id, moduleTitle: module.title, intro: detail.intro)
             }
