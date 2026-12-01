@@ -43,7 +43,7 @@ struct PluginMusicPortalView: View {
                         case .discover: DiscoverTab(pluginID: activePluginID)
                         case .charts: ChartsTab(pluginID: activePluginID)
                         case .archive: ArchiveTab(pluginID: activePluginID)
-                        case .library: LibraryTab(pluginID: activePluginID)
+                        case .library: LibraryTab(pluginID: activePluginID, query: $searchText)
                         }
                     }
                 }
@@ -328,9 +328,9 @@ private struct ArchiveTab: View {
 
 private struct LibraryTab: View {
     let pluginID: String?
+    @Binding var query: String
     @State private var results: [PluginMusicTrack] = []
     @State private var loading = false
-    @State private var query = ""
 
     var body: some View {
         VStack(spacing: 0) {
@@ -359,6 +359,10 @@ private struct LibraryTab: View {
                 }
                 .listStyle(.plain)
             }
+        }
+        .task {
+            // A query submitted from the portal's top search bar lands here.
+            if !query.trimmingCharacters(in: .whitespaces).isEmpty { await search() }
         }
     }
 

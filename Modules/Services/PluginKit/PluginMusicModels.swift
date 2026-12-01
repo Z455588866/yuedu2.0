@@ -39,7 +39,7 @@ enum PluginMusicQuality: String, Codable, CaseIterable, Identifiable, Hashable {
 }
 
 /// One playable track from a music plugin. Mirrors the SPEC §6.5 `Track` fields the host needs.
-struct PluginMusicTrack: Identifiable, Hashable, Sendable {
+struct PluginMusicTrack: Identifiable, Hashable, Sendable, Codable {
     var id: String
     var title: String
     var artist: String = ""

@@ -49,7 +49,7 @@ struct ContentFilterSettingsView: View {
                         Text(dirty ? localized("保存并立即生效") : localized("已是最新"))
                             .font(.system(size: 15, weight: .bold))
                             .frame(maxWidth: .infinity).frame(height: 46)
-                            .foregroundStyle(dirty ? DSColor.textOnAccent : DSColor.textSecondary)
+                            .foregroundStyle(dirty ? AnyShapeStyle(DSColor.textOnAccent) : AnyShapeStyle(DSColor.textSecondary))
                             .background(Capsule().fill(dirty ? DSColor.accent : DSColor.card))
                     }
                     .buttonStyle(.plain)

@@ -97,7 +97,7 @@ struct CMSCollectionView: View {
                 message = localized("连通性验证失败，请检查地址")
                 return
             }
-            store.add(name: addName, api: normalized, adult: addAdult)
+            try store.add(name: addName, api: normalized, adult: addAdult)
             message = String(format: localized("已添加采集站：%@"), addName.isEmpty ? normalized : addName)
             addName = ""; addAPI = ""; addAdult = false
         } catch {

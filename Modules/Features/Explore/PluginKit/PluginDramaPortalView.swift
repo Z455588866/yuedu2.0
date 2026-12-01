@@ -118,7 +118,7 @@ struct PluginDramaPortalView: View {
                                     if cat.isRank { Image(systemName: "chart.bar.fill").font(.caption2) }
                                     Text(cat.name).font(DSFont.caption)
                                 }
-                                .foregroundStyle(selectedCategoryID == cat.id ? DSColor.textOnAccent : DSColor.textPrimary)
+                                .foregroundStyle(selectedCategoryID == cat.id ? AnyShapeStyle(DSColor.textOnAccent) : AnyShapeStyle(DSColor.textPrimary))
                                 .padding(.horizontal, 12).padding(.vertical, 7)
                             }
                             .buttonStyle(.plain)

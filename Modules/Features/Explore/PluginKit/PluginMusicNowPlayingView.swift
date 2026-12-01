@@ -9,9 +9,12 @@ struct PluginMusicNowPlayingView: View {
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var showQuality = false
+    @State private var showSleep = false
     @State private var showTranslation = true
     @State private var dragProgress: Double?
     @State private var toast: String?
+    @State private var artistRef: PluginMusicArtistRef?
+    @State private var albumRef: PluginMusicAlbumRef?
 
     private var displayProgress: Double { dragProgress ?? engine.progress }
 
@@ -35,6 +38,13 @@ struct PluginMusicNowPlayingView: View {
         }
         .sheet(isPresented: $showQueue) { queueSheet }
         .sheet(isPresented: $showQuality) { qualitySheet }
+        .sheet(isPresented: $showSleep) { sleepSheet }
+        .sheet(item: $artistRef) { ref in
+            PluginMusicArtistSheet(ref: ref)
+        }
+        .sheet(item: $albumRef) { ref in
+            PluginMusicAlbumSheet(ref: ref)
+        }
         .overlay(alignment: .top) {
             if let toast {
                 Text(toast).font(DSFont.caption).foregroundStyle(.white)
@@ -125,10 +135,13 @@ struct PluginMusicNowPlayingView: View {
                 .foregroundStyle(.white.opacity(0.72))
             Spacer()
             Button {
-                withAnimation { toast = "已记住这首（演示）" }
+                engine.toggleFavorite(track)
+                withAnimation { toast = engine.isFavorite(track) ? "已加入收藏" : "已取消收藏" }
             } label: {
-                Image(systemName: "heart").font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white).frame(width: 40, height: 40)
+                Image(systemName: engine.isFavorite(track) ? "heart.fill" : "heart")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(engine.isFavorite(track) ? .pink : .white)
+                    .frame(width: 40, height: 40)
                     .background(Circle().fill(Color.white.opacity(0.15)))
             }
         }
@@ -232,8 +245,22 @@ struct PluginMusicNowPlayingView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title).font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
                         .lineLimit(1).truncationMode(.middle)
-                    Text(track.primaryArtistName.isEmpty ? "未知歌手" : track.primaryArtistName)
-                        .font(.system(size: 15)).foregroundStyle(.white.opacity(0.82)).lineLimit(1)
+                    Button {
+                        artistRef = PluginMusicArtistRef(
+                            pluginID: track.pluginId, name: track.primaryArtistName,
+                            artistID: track.artistId, cover: track.cover)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Text(track.primaryArtistName.isEmpty ? "未知歌手" : track.primaryArtistName)
+                                .font(.system(size: 15)).foregroundStyle(.white.opacity(0.82)).lineLimit(1)
+                            if PluginMusicProvider.supports(track.pluginId, "artist") {
+                                Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.5))
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!PluginMusicProvider.supports(track.pluginId, "artist"))
                 }
                 Spacer(minLength: 8)
                 Button { showQuality = true } label: {
@@ -277,8 +304,8 @@ struct PluginMusicNowPlayingView: View {
             }
             action(icon: "slider.vertical.3", label: localized("音质"), active: false) { showQuality = true }
             action(icon: engine.playMode.symbol, label: engine.playMode.label, active: true) { engine.cyclePlayMode() }
-            action(icon: "moon.zzz", label: localized("定时"), active: false) {
-                withAnimation { toast = "定时关闭（演示）" }
+            action(icon: "moon.zzz", label: engine.sleepRemainingSec != nil ? "\(max(1, (engine.sleepRemainingSec ?? 0) / 60))分" : localized("定时"), active: engine.sleepRemainingSec != nil) {
+                showSleep = true
             }
             action(icon: "list.bullet", label: localized("队列"), active: false) { showQueue = true }
         }
@@ -378,9 +405,166 @@ struct PluginMusicNowPlayingView: View {
         .presentationDetents([.medium])
     }
 
+    private var sleepSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach([5, 10, 15, 30, 45, 60], id: \.self) { min in
+                        Button {
+                            engine.setSleepTimer(minutes: min)
+                            showSleep = false
+                            withAnimation { toast = "\(min) 分钟后停止播放" }
+                        } label: {
+                            Text(String(format: localized("%d 分钟"), min))
+                                .font(DSFont.subheadline).foregroundStyle(DSColor.textPrimary)
+                        }
+                    }
+                    if engine.sleepRemainingSec != nil {
+                        Button(role: .destructive) {
+                            engine.setSleepTimer(minutes: nil)
+                            showSleep = false
+                        } label: {
+                            Text(localized("关闭定时"))
+                        }
+                    }
+                } footer: {
+                    Text(localized("到时间后自动暂停播放。"))
+                }
+            }
+            .navigationTitle(localized("定时关闭"))
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+
     private func formatTime(_ t: Double) -> String {
         let s = max(0, Int(t))
         return String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+// MARK: - Artist / Album refs + sheets
+
+struct PluginMusicArtistRef: Identifiable, Hashable {
+    let id = UUID()
+    let pluginID: String
+    let name: String
+    let artistID: String?
+    let cover: String
+}
+
+struct PluginMusicAlbumRef: Identifiable, Hashable {
+    let id = UUID()
+    let pluginID: String
+    let name: String
+    let artist: String
+    let albumID: String?
+    let cover: String
+}
+
+/// Artist detail sheet: hot songs + albums from `artist()`.
+struct PluginMusicArtistSheet: View {
+    let ref: PluginMusicArtistRef
+    @Environment(\.dismiss) private var dismiss
+    @State private var artist: PluginMusicArtist?
+    @State private var loading = true
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
+                else if let artist {
+                    List {
+                        Section {
+                            HStack(spacing: 14) {
+                                PluginMusicCover(url: artist.cover.isEmpty ? ref.cover : artist.cover, side: 72, radius: 12)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(artist.name).font(DSFont.title3).foregroundStyle(DSColor.textPrimary)
+                                    if !artist.bio.isEmpty {
+                                        Text(artist.bio).font(DSFont.caption).foregroundStyle(DSColor.textSecondary).lineLimit(3)
+                                    }
+                                }
+                            }
+                        }
+                        if !artist.hotSongs.isEmpty {
+                            Section(localized("热门歌曲")) {
+                                ForEach(artist.hotSongs) { t in
+                                    PluginMusicTrackRow(track: t, list: artist.hotSongs)
+                                        .listRowBackground(Color.clear)
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                } else {
+                    ContentUnavailableView(localized("无法加载歌手信息"), systemImage: "person.crop.circle")
+                }
+            }
+            .navigationTitle(ref.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(localized("完成")) { dismiss() }
+                }
+            }
+        }
+        .task {
+            artist = try? await PluginMusicProvider.artist(ref.pluginID, name: ref.name, artistId: ref.artistID)
+            loading = false
+        }
+    }
+}
+
+/// Album detail sheet: tracks from `album()`.
+struct PluginMusicAlbumSheet: View {
+    let ref: PluginMusicAlbumRef
+    @Environment(\.dismiss) private var dismiss
+    @State private var album: PluginMusicAlbum?
+    @State private var loading = true
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if loading { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
+                else if let album {
+                    List {
+                        Section {
+                            HStack(spacing: 14) {
+                                PluginMusicCover(url: album.cover.isEmpty ? ref.cover : album.cover, side: 72, radius: 12)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(album.name).font(DSFont.title3).foregroundStyle(DSColor.textPrimary)
+                                    Text(album.artist.isEmpty ? ref.artist : album.artist)
+                                        .font(DSFont.caption).foregroundStyle(DSColor.textSecondary)
+                                    if let date = album.releaseDate { Text(date).font(DSFont.caption2).foregroundStyle(DSColor.textTertiary) }
+                                }
+                            }
+                        }
+                        if !album.tracks.isEmpty {
+                            Section(localized("曲目")) {
+                                ForEach(album.tracks) { t in
+                                    PluginMusicTrackRow(track: t, list: album.tracks)
+                                        .listRowBackground(Color.clear)
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                } else {
+                    ContentUnavailableView(localized("无法加载专辑信息"), systemImage: "square.stack")
+                }
+            }
+            .navigationTitle(ref.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(localized("完成")) { dismiss() }
+                }
+            }
+        }
+        .task {
+            album = try? await PluginMusicProvider.album(ref.pluginID, name: ref.name, albumId: ref.albumID, artist: ref.artist)
+            loading = false
+        }
     }
 }
 

@@ -61,6 +61,8 @@ final class PluginMusicEngine: ObservableObject {
     @Published private(set) var coverImage: UIImage?
     @Published var showFullPlayer = false
     @Published var miniBarDismissed = false
+    @Published private(set) var sleepRemainingSec: Int?
+    @Published private(set) var favorites: [PluginMusicTrack] = []
 
     var currentTrack: PluginMusicTrack? {
         queue.indices.contains(currentIndex) ? queue[currentIndex] : nil
@@ -83,9 +85,54 @@ final class PluginMusicEngine: ObservableObject {
     private var sessionObservers: Set<AnyCancellable> = []
     private var shouldResumeAfterInterruption = false
     private var generation = 0   // guards async resolve/lyric results against rapid track changes
+    private var sleepTimer: Task<Void, Never>?
+    private static let favoritesKey = "plugin.music.favorites"
 
     private init() {
         observeAudioSession()
+        favorites = (try? JSONDecoder().decode([PluginMusicTrack].self,
+                        from: UserDefaults.standard.data(forKey: Self.favoritesKey) ?? Data())) ?? []
+    }
+
+    // MARK: - Favorites
+
+    func isFavorite(_ track: PluginMusicTrack) -> Bool {
+        favorites.contains { $0.stableID == track.stableID }
+    }
+
+    func toggleFavorite(_ track: PluginMusicTrack) {
+        if let idx = favorites.firstIndex(where: { $0.stableID == track.stableID }) {
+            favorites.remove(at: idx)
+        } else {
+            favorites.insert(track, at: 0)
+        }
+        persistFavorites()
+    }
+
+    private func persistFavorites() {
+        if let data = try? JSONEncoder().encode(favorites) {
+            UserDefaults.standard.set(data, forKey: Self.favoritesKey)
+        }
+    }
+
+    // MARK: - Sleep timer
+
+    /// Sets a sleep timer in minutes; `nil` cancels it. Pauses when it elapses.
+    func setSleepTimer(minutes: Int?) {
+        sleepTimer?.cancel()
+        sleepTimer = nil
+        guard let minutes, minutes > 0 else { sleepRemainingSec = nil; return }
+        sleepRemainingSec = minutes * 60
+        sleepTimer = Task { @MainActor [weak self] in
+            guard let self else { return }
+            for _ in 0..<(minutes * 60) {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let remaining = self.sleepRemainingSec, remaining > 0 else { return }
+                self.sleepRemainingSec = remaining - 1
+            }
+            self.pause()
+            self.sleepRemainingSec = nil
+        }
     }
 
     // MARK: - Transport
