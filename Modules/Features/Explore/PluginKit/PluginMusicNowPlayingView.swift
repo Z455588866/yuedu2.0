@@ -9,6 +9,7 @@ struct PluginMusicNowPlayingView: View {
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var showQuality = false
+    @State private var showStreams = false
     @State private var showSleep = false
     @State private var showTranslation = true
     @State private var dragProgress: Double?
@@ -38,6 +39,7 @@ struct PluginMusicNowPlayingView: View {
         }
         .sheet(isPresented: $showQueue) { queueSheet }
         .sheet(isPresented: $showQuality) { qualitySheet }
+        .sheet(isPresented: $showStreams) { streamsSheet }
         .sheet(isPresented: $showSleep) { sleepSheet }
         .sheet(item: $artistRef) { ref in
             PluginMusicArtistSheet(ref: ref)
@@ -302,6 +304,7 @@ struct PluginMusicNowPlayingView: View {
             action(icon: "quote.bubble", label: localized("歌词"), active: showLyrics) {
                 withAnimation { showLyrics.toggle() }
             }
+            action(icon: "arrow.triangle.2.circlepath", label: localized("换源"), active: false) { showStreams = true }
             action(icon: "slider.vertical.3", label: localized("音质"), active: false) { showQuality = true }
             action(icon: engine.playMode.symbol, label: engine.playMode.label, active: true) { engine.cyclePlayMode() }
             action(icon: "moon.zzz", label: engine.sleepRemainingSec != nil ? "\(max(1, (engine.sleepRemainingSec ?? 0) / 60))分" : localized("定时"), active: engine.sleepRemainingSec != nil) {
@@ -401,6 +404,48 @@ struct PluginMusicNowPlayingView: View {
             }
             .navigationTitle(localized("音质"))
             .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
+
+    private var streamsSheet: some View {
+        NavigationStack {
+            Group {
+                if engine.alternatives.isEmpty {
+                    ContentUnavailableView(localized("这个音源只返回一个播放地址"), systemImage: "arrow.triangle.2.circlepath")
+                } else {
+                    List {
+                        ForEach(Array(engine.alternatives.enumerated()), id: \.offset) { idx, stream in
+                            Button {
+                                engine.selectStream(stream)
+                                showStreams = false
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(stream.name.isEmpty ? String(format: localized("线路 %d"), idx + 1) : stream.name)
+                                            .font(DSFont.subheadline).foregroundStyle(DSColor.textPrimary)
+                                        if let fmt = stream.format {
+                                            Text(fmt).font(DSFont.caption2).foregroundStyle(DSColor.textSecondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    if stream.name == engine.activeStreamName {
+                                        Image(systemName: "checkmark").foregroundStyle(DSColor.accent)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(localized("换源"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(localized("完成")) { showStreams = false }
+                }
+            }
         }
         .presentationDetents([.medium])
     }

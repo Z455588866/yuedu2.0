@@ -63,6 +63,8 @@ final class PluginMusicEngine: ObservableObject {
     @Published var miniBarDismissed = false
     @Published private(set) var sleepRemainingSec: Int?
     @Published private(set) var favorites: [PluginMusicTrack] = []
+    @Published private(set) var alternatives: [PluginStream] = []
+    @Published private(set) var activeStreamName: String = ""
 
     var currentTrack: PluginMusicTrack? {
         queue.indices.contains(currentIndex) ? queue[currentIndex] : nil
@@ -218,6 +220,15 @@ final class PluginMusicEngine: ObservableObject {
 
     func cyclePlayMode() { playMode = playMode.next }
 
+    /// Switch to another resolved stream (换源) for the current track.
+    func selectStream(_ stream: PluginStream) {
+        let gen = generation + 1
+        generation = gen
+        isLoading = true
+        statusMessage = nil
+        startPlayer(stream: stream, generation: gen)
+    }
+
     func stop() {
         generation += 1
         teardownPlayer()
@@ -245,6 +256,8 @@ final class PluginMusicEngine: ObservableObject {
         lyrics = []
         activeLyricIndex = 0
         coverImage = nil
+        alternatives = []
+        activeStreamName = ""
         loadCover(for: track, generation: gen)
         loadLyrics(for: track, generation: gen)
 
@@ -274,6 +287,7 @@ final class PluginMusicEngine: ObservableObject {
             guard let streams = try? await PluginMusicProvider.play(track.pluginId, track: track, quality: self.quality),
                   let best = streams.first, best.url != track.url else { return }
             guard self.generation == gen else { return }
+            self.alternatives = streams
             self.startPlayer(stream: best, generation: gen)
         }
     }
@@ -293,6 +307,7 @@ final class PluginMusicEngine: ObservableObject {
                 self.statusMessage = "未能解析播放地址，请检查登录或换一首"
                 return
             }
+            self.alternatives = streams ?? []
             self.startPlayer(stream: stream, generation: gen)
         }
     }
@@ -300,6 +315,7 @@ final class PluginMusicEngine: ObservableObject {
     private func startPlayer(stream: PluginStream, generation gen: Int) {
         guard gen == generation, let url = URL(string: stream.url) else { return }
         teardownPlayer()
+        activeStreamName = stream.name
 
         let asset: AVURLAsset
         if stream.headers.isEmpty, AudioStreamResourceLoader.requiresLoader(for: url) == false {
