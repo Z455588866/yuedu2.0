@@ -35,6 +35,13 @@ private struct ExploreRouteDestinations: ViewModifier {
             .navigationDestination(for: CatVodHomeRoute.self) { _ in
                 CatVodHomeView()
             }
+            // i短剧 风格插件门户：找剧 / 音乐。
+            .navigationDestination(for: PluginDramaPortalRoute.self) { _ in
+                PluginDramaPortalView()
+            }
+            .navigationDestination(for: PluginMusicPortalRoute.self) { _ in
+                PluginMusicPortalView()
+            }
     }
 
     @ViewBuilder

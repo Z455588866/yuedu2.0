@@ -281,6 +281,8 @@ struct ContentView: View {
         // What plays on with no reader on screen: the bar over the tabs, and the audiobook player
         // that grows out of it. Around everything above, since it re-hosts what it wraps.
         .modifier(NowPlayingPopupHost(store: store, subscriptionStore: subscriptionStore, tabBar: rootTabBar))
+        // i短剧 风格插件音乐：全局迷你条 + 全屏播放器（与有声书条互斥）。
+        .modifier(PluginMusicPresentation())
         // Outermost, so the sheets and overlays above resolve their colours from it too:
         // `DSColor`'s themed colours read the themes from here when they draw
         // (`AppThemesTrait`), and follow a switch without their views being rebuilt.

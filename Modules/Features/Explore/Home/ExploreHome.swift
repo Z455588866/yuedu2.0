@@ -576,6 +576,9 @@ private struct ExploreHomeRoot: View {
             }
             #endif
             ToolbarItem(placement: .topBarTrailing) { catVodButton.rootTabBarButton(overColor: barIsOverColor) }
+            // i短剧 风格插件门户：找剧 / 音乐，与猫元同一套玻璃工具栏按钮。
+            ToolbarItem(placement: .topBarTrailing) { pluginDramaButton.rootTabBarButton(overColor: barIsOverColor) }
+            ToolbarItem(placement: .topBarTrailing) { pluginMusicButton.rootTabBarButton(overColor: barIsOverColor) }
             // 猫元与 ••• 之间。
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
@@ -617,6 +620,24 @@ private struct ExploreHomeRoot: View {
         }
         .accessibilityLabel(localized("猫元"))
         .accessibilityIdentifier("explore.catvod")
+    }
+
+    /// i短剧 风格「找剧」门户（榜单 / 筛选找片）。
+    private var pluginDramaButton: some View {
+        Button { path.append(PluginDramaPortalRoute()) } label: {
+            Image(systemName: "square.grid.2x2.fill").accessibilityHidden(true)
+        }
+        .accessibilityLabel(localized("找剧"))
+        .accessibilityIdentifier("explore.pluginDrama")
+    }
+
+    /// i短剧 风格「音乐」门户（发现 / 排行 / 典藏 / 曲库）。
+    private var pluginMusicButton: some View {
+        Button { path.append(PluginMusicPortalRoute()) } label: {
+            Image(systemName: "music.note").accessibilityHidden(true)
+        }
+        .accessibilityLabel(localized("音乐"))
+        .accessibilityIdentifier("explore.pluginMusic")
     }
 
     /// 探索's one ••• (Phase 5 plan, decisions 30 and 36). A native menu from iOS 18; on iOS 17

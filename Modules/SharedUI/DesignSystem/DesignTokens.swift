@@ -124,6 +124,11 @@ enum DSColor {
     static var surfaceTertiary: Color { Color(uiColor: DSUIColor.surfaceTertiary) }
     /// Grouped content background
     static var groupedBackground: Color { Color(uiColor: DSUIColor.groupedBackground) }
+    /// Plugin/secondary surfaces: alias of `surfaceTertiary`. Kept as a named token so the
+    /// idj1 plugin UI can read a stable name without depending on a specific group level.
+    static var secondaryBackground: Color { surfaceTertiary }
+    /// Card fill: alias of `surface`.
+    static var card: Color { surface }
     /// The dim over the store behind the public-library card carousel.
     static let cardCarouselDim = Color.black
     /// A carousel card's primary action, white with black text in every card colour
