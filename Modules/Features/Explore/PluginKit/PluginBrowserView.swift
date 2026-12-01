@@ -209,7 +209,7 @@ struct PluginListView: View {
             } else {
                 result = try await PluginProvider.home(pluginID)
             }
-            let unique = result.items.filter { item in !items.contains($0) }
+            let unique = result.items.filter { item in !items.contains(item) }
             items.append(contentsOf: unique)
             hasMore = result.hasMore && !unique.isEmpty
             page = result.nextPage
@@ -258,7 +258,7 @@ struct PluginSearchView: View {
         loading = true
         do {
             let result = try await PluginProvider.search(pluginID, keyword: keyword, page: page)
-            let unique = result.items.filter { item in !items.contains($0) }
+            let unique = result.items.filter { item in !items.contains(item) }
             items.append(contentsOf: unique)
             hasMore = result.hasMore && !unique.isEmpty
             page = result.nextPage
