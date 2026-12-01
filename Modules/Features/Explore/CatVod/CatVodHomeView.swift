@@ -1310,6 +1310,43 @@ struct CatVodHomeView: View {
         }
     }
 
+    /// 音乐/听书源详情页每首只有一首歌（多条线路是码率 128/320/flac，不是下一首曲目）。
+    /// 真正的「下一首」在用户点进详情的那个列表 `list.media` 里。这里从当前曲目位置起
+    /// 解析一个播放队列，交给原生播放器连播。解析失败的曲目直接跳过，最坏退化成单曲
+    /// （与旧行为一致）。只追加最多 4 首，避免一次点播触发过多网络请求拖慢开播。
+    private func musicQueue(
+        from media: CatVodMedia,
+        playback: CatVodPlayback,
+        bundle: String,
+        site: CatVodSite
+    ) async -> [CatVodNativeTrack] {
+        var tracks: [CatVodNativeTrack] = [
+            CatVodNativeTrack(title: media.name, playback: playback, media: media)
+        ]
+        // 详情页可能由全网搜索/片单打开，当前列表里找不到就只播已解析的这一首。
+        let mediaList = await MainActor.run { list.media }
+        guard let start = mediaList.firstIndex(where: { $0.id == media.id }) else { return tracks }
+        let tail = Array(mediaList.dropFirst(start + 1).prefix(4))
+        for item in tail {
+            do {
+                let detailResult = try await CatVodService.shared.detail(
+                    bundleURL: bundle, site: site, id: item.id, expectedName: item.name)
+                guard let episode = detailResult.groups.first?.episodes.first else { continue }
+                let itemPlayback = try await CatVodService.shared.player(
+                    bundleURL: bundle, site: site, episode: episode)
+                let classifyURL = itemPlayback.originalURL ?? itemPlayback.url ?? ""
+                let kind = CatVodMediaKind.classify(
+                    playbackURL: classifyURL, typeName: item.typeName, siteType: site.type,
+                    musicPlayer: itemPlayback.musicPlayer, siteName: site.name)
+                guard kind == .audio else { continue }
+                tracks.append(CatVodNativeTrack(title: item.name, playback: itemPlayback, media: item))
+            } catch {
+                continue
+            }
+        }
+        return tracks
+    }
+
     private func play(_ episode: CatVodEpisode, title: String) async {
         let busy = await MainActor.run { () -> Bool in
             if isResolvingPlayback { return true }
@@ -1354,10 +1391,25 @@ struct CatVodHomeView: View {
                                         siteType: site.type,
                                         musicPlayer: playback.musicPlayer,
                                         siteName: site.name) != .video {
+                // 音频：把点播曲目及其后续曲目解析成连播队列（漫画/文字仍走单条桥接）。
+                // 用当前首的类型精判结果决定要不要组队列——只有音频多首连播才有意义。
+                let kind = CatVodMediaKind.classify(playbackURL: classifyURL,
+                                                    typeName: nativeMedia.typeName,
+                                                    siteType: site.type,
+                                                    musicPlayer: playback.musicPlayer,
+                                                    siteName: site.name)
+                let tracks: [CatVodNativeTrack]
+                if kind == .audio {
+                    tracks = await musicQueue(from: nativeMedia, playback: playback,
+                                              bundle: bundle, site: site)
+                } else {
+                    tracks = [CatVodNativeTrack(title: nativeMedia.name,
+                                                playback: playback, media: nativeMedia)]
+                }
                 await MainActor.run {
                     do {
                         let native = try CatVodNativeBridge.bridge(
-                            playback: playback, media: nativeMedia, site: site, store: bookStore)
+                            tracks: tracks, site: site, store: bookStore)
                         let content = CatVodNativeContent(
                             kind: native.kind, bookID: native.bookID, title: native.title)
                         if detailItem == nil {

@@ -37,7 +37,10 @@ struct CatVodNativeContentPresenter: ViewModifier {
                 guard let book = store.readingBook(id: item.bookID) else { return }
                 // 猫元页在 NavigationStack 内，rootTabsAreFrontmost 多半为 false；
                 // 返回 false 时保留 nativeContent，让上面的 fullScreenCover 呈现播放器。
-                if NowPlayingHub.shared.openAudiobookPlayer(book, store: store) {
+                // 猫元原生内容都是 transient（桥接时 isInBookshelf: false）：以 transient
+                // 启动播放器，一方面不把临时内容写进书架，另一方面播放器里的「加入书架」
+                // 按钮才处于可用状态（isTransient 分支），用户想留可手动收藏。
+                if NowPlayingHub.shared.openAudiobookPlayer(book, store: store, transient: true) {
                     nativeContent = nil
                 }
             }
