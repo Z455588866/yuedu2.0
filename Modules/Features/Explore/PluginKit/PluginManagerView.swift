@@ -15,6 +15,12 @@ struct PluginManagerView: View {
     @State private var detailID: String?
     @State private var showsSubscription = false
     @State private var subscriptionURL = ""
+    @State private var showsUpdates = false
+    @State private var updateList: [PendingInstall] = []
+    @State private var isCheckingUpdates = false
+    @State private var searchText = ""
+    @State private var showsBatch = false
+    @State private var batchSelection: Set<String> = []
 
     var body: some View {
         List {
@@ -55,22 +61,44 @@ struct PluginManagerView: View {
                 }
             }
 
+            Section {
+                NavigationLink {
+                    ContentFilterSettingsView()
+                } label: {
+                    Label(localized("内容过滤词表"), systemImage: "hand.raised.fingers.spread")
+                }
+                NavigationLink {
+                    CMSCollectionView()
+                } label: {
+                    Label(localized("采集站管理"), systemImage: "server.rack")
+                }
+                NavigationLink {
+                    PluginBackupView()
+                } label: {
+                    Label(localized("插件备份与恢复"), systemImage: "externaldrive")
+                }
+            } footer: {
+                Text(localized("插件与采集站结果按词表过滤，命中即丢弃。")).dsSectionFooter()
+            }
+
             if !store.subscriptions.isEmpty {
                 Section(localized("订阅")) {
                     ForEach(store.subscriptions) { sub in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Image(systemName: "rss.fill").foregroundStyle(DSColor.accent)
-                                Text(sub.name.isEmpty ? sub.url : sub.name)
-                                    .font(DSFont.subheadline)
-                                Spacer()
-                                if sub.error != nil {
-                                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                        NavigationLink(value: "sub::\(sub.url)") {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Image(systemName: "rss.fill").foregroundStyle(DSColor.accent)
+                                    Text(sub.name.isEmpty ? sub.url : sub.name)
+                                        .font(DSFont.subheadline)
+                                    Spacer()
+                                    if sub.error != nil {
+                                        Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                                    }
                                 }
+                                Text("\(sub.plugins.count) 个插件" + (sub.cms.isEmpty ? "" : " · \(sub.cms.count) 采集站"))
+                                    .font(DSFont.caption)
+                                    .foregroundStyle(DSColor.textSecondary)
                             }
-                            Text("\(sub.plugins.count) 个插件")
-                                .font(DSFont.caption)
-                                .foregroundStyle(DSColor.textSecondary)
                         }
                         .swipeActions {
                             Button(role: .destructive) { store.removeSubscription(sub.url) } label: {
@@ -81,9 +109,9 @@ struct PluginManagerView: View {
                 }
             }
 
-            if !rows.isEmpty {
+            if !filteredRows.isEmpty {
                 Section(localized("已安装插件")) {
-                    ForEach(rows) { rec in
+                    ForEach(filteredRows) { rec in
                         NavigationLink(value: rec.id) {
                             HStack(spacing: 12) {
                                 Toggle(isOn: Binding(
@@ -125,11 +153,17 @@ struct PluginManagerView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { batchSelection = []; showsBatch = true } label: {
+                        Label(localized("批量管理"), systemImage: "checklist")
+                    }
                     Button { showsImporter = true } label: {
                         Label(localized("从文件导入"), systemImage: "square.and.arrow.down")
                     }
                     Button { pasteText = UIPasteboard.general.string ?? ""; showsPaste = true } label: {
                         Label(localized("从剪贴板导入"), systemImage: "doc.on.clipboard")
+                    }
+                    Button { Task { await checkForUpdates() } } label: {
+                        Label(localized("检查更新"), systemImage: "arrow.down.circle")
                     }
                     Button { showsSubscription = true } label: {
                         Label(localized("添加订阅"), systemImage: "rss")
@@ -137,13 +171,27 @@ struct PluginManagerView: View {
                     Button { Task { await store.refreshSubscriptions(); sync() } } label: {
                         Label(localized("刷新订阅"), systemImage: "arrow.triangle.2.circlepath")
                     }
+                    Button { Task { await refreshSubscriptionAndClean() } } label: {
+                        Label(localized("清失效订阅"), systemImage: "trash.slash")
+                    }
+                    Divider()
+                    Button { toggleAllAdult(false) } label: {
+                        Label(localized("停用全部 18+"), systemImage: "hand.raised.fill")
+                    }
+                    Button { toggleAllAdult(true) } label: {
+                        Label(localized("启用全部 18+"), systemImage: "hand.raised")
+                    }
                 } label: {
                     Image(systemName: "plus")
                 }
             }
         }
         .navigationDestination(for: String.self) { id in
-            PluginDetailView(pluginID: id)
+            if id.hasPrefix("sub::") {
+                PluginSubscriptionDetailView(subscriptionURL: String(id.dropFirst(5)))
+            } else {
+                PluginDetailView(pluginID: id)
+            }
         }
         .copiedFileImporter(
             isPresented: $showsImporter,
@@ -153,8 +201,11 @@ struct PluginManagerView: View {
                   let data = try? Data(contentsOf: url) else { return }
             importFile(data)
         }
+        .searchable(text: $searchText, prompt: localized("搜索插件名称 / ID / 作者"))
         .sheet(isPresented: $showsPaste) { pasteSheet }
         .sheet(isPresented: $showsSubscription) { subscriptionSheet }
+        .sheet(isPresented: $showsUpdates) { updatesSheet }
+        .sheet(isPresented: $showsBatch) { batchSheet }
         .sheet(item: $pending) { p in
             PluginInstallConfirmSheet(pending: p) { result in
                 if result {
@@ -173,6 +224,78 @@ struct PluginManagerView: View {
 
     private func sync() {
         rows = store.allRows
+    }
+
+    private var filteredRows: [InstalledPlugin] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return rows }
+        return rows.filter { rec in
+            rec.manifest.name.lowercased().contains(q)
+            || rec.manifest.id.lowercased().contains(q)
+            || rec.manifest.author.name.lowercased().contains(q)
+            || rec.origin.lowercased().contains(q)
+        }
+    }
+
+    private var batchSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Button { batchSelection = Set(rows.map(\.id)) } label: {
+                        Label(localized("全选"), systemImage: "checkmark.square")
+                    }
+                    Button { batchSelection = Set(batchSelection.symmetricDifference(rows.map(\.id))) } label: {
+                        Label(localized("反选"), systemImage: "square.dashed")
+                    }
+                }
+                Section {
+                    ForEach(rows) { rec in
+                        HStack {
+                            Image(systemName: batchSelection.contains(rec.id) ? "checkmark.square.fill" : "square")
+                                .foregroundStyle(batchSelection.contains(rec.id) ? DSColor.accent : DSColor.textSecondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rec.manifest.name).font(DSFont.subheadline)
+                                Text("\(rec.manifest.type.label) · v\(rec.manifest.version)")
+                                    .font(DSFont.caption2).foregroundStyle(DSColor.textSecondary)
+                            }
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if batchSelection.contains(rec.id) { batchSelection.remove(rec.id) }
+                            else { batchSelection.insert(rec.id) }
+                        }
+                    }
+                }
+                Section {
+                    HStack(spacing: 12) {
+                        Button { store.setEnabledBatch(batchSelection, true); sync() } label: {
+                            Label(localized("批量启用"), systemImage: "checkmark.circle")
+                        }
+                        Button { store.setEnabledBatch(batchSelection, false); sync() } label: {
+                            Label(localized("批量停用"), systemImage: "xmark.circle")
+                        }
+                    }
+                    Button(role: .destructive) {
+                        store.uninstallBatch(batchSelection)
+                        batchSelection = []
+                        sync()
+                    } label: {
+                        Label(localized("批量卸载"), systemImage: "trash")
+                    }
+                    .disabled(batchSelection.isEmpty)
+                } footer: {
+                    Text(localized("已选择 %d 个插件").replacingOccurrences(of: "%d", with: "\(batchSelection.count)"))
+                }
+            }
+            .navigationTitle(localized("批量管理"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(localized("完成")) { showsBatch = false }
+                }
+            }
+        }
     }
 
     private var pasteSheet: some View {
@@ -266,6 +389,88 @@ struct PluginManagerView: View {
             importMessage = String(format: localized("导入失败：%@"), error.localizedDescription)
         }
     }
+
+    /// 检查所有已装插件的 update.url，列出有新版本的，复用安装确认流程逐个更新。
+    @MainActor
+    private func checkForUpdates() async {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        defer { isCheckingUpdates = false }
+        let found = await store.checkUpdates()
+        updateList = found
+        showsUpdates = true
+        if found.isEmpty {
+            importMessage = localized("已是最新版本")
+        }
+    }
+
+    /// 刷新订阅后清除连续失败的订阅条目。
+    private func refreshSubscriptionAndClean() async {
+        await store.refreshSubscriptions()
+        let removed = store.removeFailedSubscriptions()
+        sync()
+        importMessage = removed > 0
+            ? String(format: localized("已清除 %d 个失效订阅"), removed)
+            : localized("订阅已刷新，无失效订阅")
+    }
+
+    /// 一键停用 / 启用所有 18+ 插件。
+    private func toggleAllAdult(_ on: Bool) {
+        let ids = Set(rows.filter { $0.manifest.adult }.map(\.id))
+        guard !ids.isEmpty else { return }
+        store.setEnabledBatch(ids, on)
+        sync()
+        importMessage = on
+            ? String(format: localized("已启用 %d 个 18+ 插件"), ids.count)
+            : String(format: localized("已停用 %d 个 18+ 插件"), ids.count)
+    }
+
+    private var updatesSheet: some View {
+        NavigationStack {
+            Group {
+                if updateList.isEmpty {
+                    ContentUnavailableView(localized("暂无可用更新"), systemImage: "checkmark.circle")
+                } else {
+                    List(updateList) { p in
+                        Button {
+                            pending = p
+                            showsUpdates = false
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(p.manifest.name)
+                                    .font(DSFont.subheadline)
+                                    .foregroundStyle(DSColor.textPrimary)
+                                HStack(spacing: 6) {
+                                    Text("v\(p.existing?.manifest.version ?? "?") → v\(p.manifest.version)")
+                                        .font(DSFont.caption)
+                                        .foregroundStyle(DSColor.accent)
+                                    if p.manifest.adult {
+                                        Text("18+").font(DSFont.caption2).foregroundStyle(.red)
+                                    }
+                                }
+                                if let diff = p.diff, !diff.addedHTTP.isEmpty {
+                                    Text(String(format: localized("新增域名：%@"), diff.addedHTTP.joined(separator: "、")))
+                                        .font(DSFont.caption2)
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .navigationTitle(localized("插件更新"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(localized("完成")) { showsUpdates = false }
+                }
+            }
+            .overlay {
+                if isCheckingUpdates { ProgressView() }
+            }
+        }
+    }
 }
 
 // MARK: - Detail
@@ -276,6 +481,11 @@ struct PluginDetailView: View {
     @State private var rec: InstalledPlugin?
     @State private var logs: [String] = []
     @State private var verifyURL: URL?
+    @State private var showAddDomain = false
+    @State private var newDomain = ""
+    @State private var domainMessage: String?
+    @State private var confirmClearData = false
+    @State private var confirmUninstall = false
 
     var body: some View {
         Group {
@@ -295,12 +505,25 @@ struct PluginDetailView: View {
                             Label(localized("去验证 / 登录"), systemImage: "lock.shield")
                         }
                         .disabled(rec.manifest.httpDomains.isEmpty)
+                        if rec.manifest.allowsLogin {
+                            NavigationLink {
+                                PluginAccountView(pluginID: pluginID)
+                            } label: {
+                                Label(localized("插件账号"), systemImage: "person.circle")
+                            }
+                        }
                     }
                     Section(localized("信息")) {
                         LabeledContent(localized("名称"), value: rec.manifest.name)
                         LabeledContent(localized("版本"), value: rec.manifest.version)
                         LabeledContent(localized("类型"), value: rec.manifest.type.label)
                         LabeledContent(localized("作者"), value: rec.manifest.author.name)
+                        LabeledContent(localized("来源"), value: rec.origin)
+                        if let key = rec.publicKey {
+                            LabeledContent(localized("签名"), value: String(key.prefix(12)) + "…")
+                        } else {
+                            LabeledContent(localized("签名"), value: localized("未签名"))
+                        }
                         if let desc = rec.manifest.description {
                             Text(desc).font(DSFont.caption).foregroundStyle(DSColor.textSecondary)
                         }
@@ -320,8 +543,32 @@ struct PluginDetailView: View {
                             }
                         }
                     }
-                    Section(localized("授权域名")) {
+                    Section {
                         ForEach(rec.manifest.httpDomains, id: \.self) { Text($0).font(DSFont.caption) }
+                        ForEach(rec.extraDomains, id: \.self) { domain in
+                            HStack {
+                                Text(domain).font(DSFont.caption).foregroundStyle(DSColor.accent)
+                                Spacer()
+                                Button(role: .destructive) { store.removeDomain(pluginID, domain); refresh() } label: {
+                                    Image(systemName: "minus.circle")
+                                }
+                            }
+                        }
+                        Button { showAddDomain = true } label: {
+                            Label(localized("授权新域名"), systemImage: "plus.circle")
+                        }
+                    } header: {
+                        Text(localized("授权域名"))
+                    } footer: {
+                        if let m = domainMessage { Text(m).font(DSFont.caption2) }
+                    }
+                    Section(localized("数据")) {
+                        Button { PluginRuntime.unloadAll() } label: {
+                            Label(localized("重启插件运行时"), systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        Button(role: .destructive) { confirmClearData = true } label: {
+                            Label(localized("清除 Cookie 与存储"), systemImage: "trash")
+                        }
                     }
                     Section(localized("日志")) {
                         if logs.isEmpty {
@@ -331,12 +578,15 @@ struct PluginDetailView: View {
                                 Text(line).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                             }
                         }
-                        Button(localized("刷新日志")) { logs = PluginLog.lines(pluginID) }
+                        HStack {
+                            Button(localized("刷新日志")) { logs = PluginLog.lines(pluginID) }
+                            Spacer()
+                            Button(localized("复制全部")) { UIPasteboard.general.string = logs.joined(separator: "\n") }
+                            Button(role: .destructive, localized("清空")) { PluginLog.clear(pluginID); logs = [] }
+                        }
                     }
                     Section {
-                        Button(role: .destructive) {
-                            store.uninstall(pluginID)
-                        } label: {
+                        Button(role: .destructive) { confirmUninstall = true } label: {
                             Text(localized("卸载插件"))
                         }
                     }
@@ -352,10 +602,42 @@ struct PluginDetailView: View {
                 logs = PluginLog.lines(pluginID)
             }
         }
-        .onAppear {
-            rec = store.plugin(pluginID)
-            logs = PluginLog.lines(pluginID)
+        .alert(localized("授权新域名"), isPresented: $showAddDomain) {
+            TextField("example.com", text: $newDomain)
+            Button(localized("取消"), role: .cancel) { newDomain = "" }
+            Button(localized("添加")) {
+                if store.addDomain(pluginID, newDomain) {
+                    domainMessage = localized("已授权域名") + " " + newDomain
+                } else {
+                    domainMessage = localized("域名格式无效")
+                }
+                newDomain = ""
+                refresh()
+            }
+        } message: {
+            Text(localized("允许插件访问该域名（含子域）。只在你信任插件时添加。"))
         }
+        .alert(localized("清除 Cookie 与存储"), isPresented: $confirmClearData) {
+            Button(localized("取消"), role: .cancel) {}
+            Button(localized("清除"), role: .destructive) {
+                store.clearData(pluginID)
+                refresh()
+            }
+        } message: {
+            Text(localized("将删除本插件的 Cookie、私有存储和登录状态，插件本身保留。"))
+        }
+        .alert(localized("卸载插件"), isPresented: $confirmUninstall) {
+            Button(localized("取消"), role: .cancel) {}
+            Button(localized("卸载"), role: .destructive) { store.uninstall(pluginID) }
+        } message: {
+            Text(localized("卸载后插件文件和数据将被删除。"))
+        }
+        .onAppear { refresh() }
+    }
+
+    private func refresh() {
+        rec = store.plugin(pluginID)
+        logs = PluginLog.lines(pluginID)
     }
 }
 

@@ -172,10 +172,6 @@ enum BoardCache {
 enum ActorRankStore {
     static func invalidate() {}
 }
-enum PluginAccountManager {
-    static func onPluginRemoved(_ id: String) {}
-    static func onPluginDataCleared(_ id: String) {}
-}
 enum SourceGate {
     static var unlocked: Bool { true }
 }
@@ -201,6 +197,55 @@ struct CMSSite: Codable, Hashable, Identifiable {
 final class CMSStore: ObservableObject {
     static let shared = CMSStore()
     @Published private(set) var sites: [CMSSite] = []
-    func remove(_ key: String) { sites.removeAll { $0.key == key } }
-    func debugInsert(_ site: CMSSite) { sites.removeAll { $0.key == site.key }; sites.append(site) }
+    private let d = UserDefaults.standard
+    private static let key = "stv.cms.sites"
+
+    private init() {
+        sites = d.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([CMSSite].self, from: $0) } ?? []
+    }
+    private func save() {
+        if let data = try? JSONEncoder().encode(sites) { d.set(data, forKey: Self.key) }
+    }
+
+    /// 规范化采集站 API 地址（https，去掉采集参数）。
+    static func normalize(_ api: String) throws -> String {
+        var s = api.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("http://") { s = "https://" + s.dropFirst(7) }
+        guard var c = URLComponents(string: s), c.scheme == "https",
+              let h = c.host, !h.isEmpty else {
+            throw PluginError.install("需要 https 的采集接口地址")
+        }
+        c.queryItems = c.queryItems?.filter { !["ac", "t", "pg", "wd", "ids", "h"].contains($0.name) }
+        if c.queryItems?.isEmpty == true { c.queryItems = nil }
+        c.fragment = nil
+        return c.url?.absoluteString ?? s
+    }
+
+    /// 添加采集站。连通性验证在 UI 层用 PluginNet 探测后再调用。
+    @discardableResult
+    func add(name: String, api raw: String, adult: Bool, origin: String = "manual") throws -> CMSSite {
+        let api = try Self.normalize(raw)
+        var site = CMSSite(key: CMSSite.key(for: api),
+                           name: name.isEmpty ? (URL(string: api)?.host ?? "采集站") : name,
+                           api: api, adult: adult, origin: origin)
+        if let i = sites.firstIndex(where: { $0.key == site.key }) {
+            site.enabled = sites[i].enabled
+            sites[i] = site
+        } else {
+            sites.append(site)
+        }
+        save()
+        return site
+    }
+    func remove(_ key: String) { sites.removeAll { $0.key == key }; save() }
+    func setEnabled(_ key: String, _ on: Bool) {
+        if let i = sites.firstIndex(where: { $0.key == key }) { sites[i].enabled = on; save() }
+    }
+    func setAdult(_ key: String, _ on: Bool) {
+        if let i = sites.firstIndex(where: { $0.key == key }) { sites[i].adult = on; save() }
+    }
+    func debugInsert(_ site: CMSSite) { sites.removeAll { $0.key == site.key }; sites.append(site); save() }
+    func reloadFromDefaults() {
+        sites = d.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([CMSSite].self, from: $0) } ?? []
+    }
 }
