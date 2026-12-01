@@ -28,13 +28,6 @@ struct PluginPage: Sendable {
     var categories: [PluginCategory] = []
 }
 
-struct PluginCategory: Identifiable, Hashable, Sendable {
-    var id: String
-    var name: String
-    var isRank: Bool = false
-    var group: String?
-}
-
 struct PluginEpisode: Identifiable, Hashable, Sendable {
     var id: String
     var name: String

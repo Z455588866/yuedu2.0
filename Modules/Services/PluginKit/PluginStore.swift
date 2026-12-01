@@ -26,7 +26,7 @@ struct InstalledPlugin: Codable, Hashable, Identifiable {
     var id: String { manifest.id }
 }
 
-struct PluginCategory: Codable, Hashable { var id: String; var name: String; var isRank: Bool = false; var group: String? = nil }
+struct PluginCategory: Codable, Hashable, Identifiable, Sendable { var id: String; var name: String; var isRank: Bool = false; var group: String? = nil }
 
 /// `.idjplugin` file = JSON bundle (no zip): `{ "manifest": {...}, "files": { "main.js": "..." } }`.
 struct PluginBundle: Codable { var manifest: PluginManifest; var files: [String: String] }
