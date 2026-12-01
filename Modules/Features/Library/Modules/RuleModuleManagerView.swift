@@ -31,6 +31,8 @@ struct RuleModuleManagerView: View {
     @State private var onlineSubtitleStore = OnlineSubtitleSourceStore.shared
     /// Imported CatVod interfaces, another category on 模组.
     @ObservedObject private var catVodSourceStore = CatVodSourceStore.shared
+    /// Installed idj1 plugins, another category on 模组 (QuickJS sandbox data providers).
+    @ObservedObject private var pluginStore = PluginStore.shared
     /// Once per visit: back from a repository's page, the indexes are not read again.
     @State private var hasLoaded = false
     @State private var pendingUnsubscription: RuleModuleRepositoryModel.Repository?
@@ -114,8 +116,17 @@ struct RuleModuleManagerView: View {
                                         count: catVodSourceStore.sources.isEmpty ? nil : catVodSourceStore.sources.count)
                 }
                 .accessibilityIdentifier("modules.catvod.sources")
+
+                NavigationLink {
+                    PluginManagerView()
+                } label: {
+                    RuleModuleOriginRow(title: localized("插件"), systemImage: "puzzlepiece.extension",
+                                        subtitle: localized("导入 idj1 插件，独立沙箱运行，浏览短剧/漫画/音乐"), origin: localized("汇入"),
+                                        count: pluginStore.plugins.isEmpty ? nil : pluginStore.plugins.count)
+                }
+                .accessibilityIdentifier("modules.plugins")
             } footer: {
-                Text(localized("弹幕源为弹弹play兼容接口；字幕源为 thesubtitledb 兼容接口，也可导入本地 .srt/.vtt 文件。都在播放视频时按片名自动匹配。猫源为猫影视 .js/.js.md5 接口。")).dsSectionFooter()
+                Text(localized("弹幕源为弹弹play兼容接口；字幕源为 thesubtitledb 兼容接口，也可导入本地 .srt/.vtt 文件。都在播放视频时按片名自动匹配。猫源为猫影视 .js/.js.md5 接口。插件为 idj1 格式，在独立 QuickJS 沙箱中运行。")).dsSectionFooter()
             }
             .interfaceSectionSurface()
 
