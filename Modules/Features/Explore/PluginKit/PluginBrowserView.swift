@@ -275,6 +275,13 @@ struct PluginDetailView2: View {
     @State private var detail: PluginDetail?
     @State private var selectedLine = 0
     @State private var loading = true
+    @State private var chapterReader: ChapterReaderRoute?
+
+    struct ChapterReaderRoute: Identifiable {
+        let id = UUID()
+        let media: PluginMedia
+        let chapters: [PluginEpisode]
+    }
 
     var body: some View {
         ScrollView {
@@ -332,6 +339,9 @@ struct PluginDetailView2: View {
         }
         .navigationTitle(media.title)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $chapterReader) { route in
+            PluginChapterReaderView(pluginID: pluginID, media: route.media, chapters: route.chapters)
+        }
         .task { await loadDetail() }
     }
 
@@ -345,11 +355,110 @@ struct PluginDetailView2: View {
     @MainActor
     private func play(_ ep: PluginEpisode) async {
         guard let d = detail else { return }
+        // 小说：进入章节阅读页，而不是视频播放器。
+        if PluginProvider.type(of: pluginID) == .novel {
+            chapterReader = (d.item, d.lines[selectedLine])
+            return
+        }
         do {
-            let result = try await PluginProvider.play(pluginID, media: d.item, line: selectedLine, episode: ep)
+            let result: PluginPlayResult
+            if PluginProvider.type(of: pluginID) == .music {
+                result = try await PluginProvider.musicPlay(pluginID, media: d.item)
+            } else {
+                result = try await PluginProvider.play(pluginID, media: d.item, line: selectedLine, episode: ep)
+            }
             guard let stream = result.streams.first, let url = URL(string: stream.url) else { return }
             CatVodPlayerPresenter.present(url: url, headers: stream.headers, title: "\(d.item.title) · \(ep.name)")
         } catch {
         }
+    }
+}
+
+// MARK: - Novel chapter reader
+
+/// Reads a novel plugin's chapters via content({chapterId}) and renders paragraphs as text.
+/// Chapter switching is a horizontal page; the chapter list is reachable from the toolbar.
+struct PluginChapterReaderView: View {
+    let pluginID: String
+    let media: PluginMedia
+    let chapters: [PluginEpisode]
+
+    @State private var index: Int
+    @State private var content = PluginChapterContent()
+    @State private var loading = true
+    @State private var showsTOC = false
+
+    init(pluginID: String, media: PluginMedia, chapters: [PluginEpisode]) {
+        self.pluginID = pluginID
+        self.media = media
+        self.chapters = chapters
+        _index = State(initialValue: 0)
+    }
+
+    var body: some View {
+        ScrollView {
+            if loading {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+            } else if content.paragraphs.isEmpty {
+                ContentUnavailableView(localized("暂无正文"), systemImage: "doc.text")
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !content.title.isEmpty {
+                        Text(content.title).font(DSFont.title2).foregroundStyle(DSColor.textPrimary)
+                    }
+                    ForEach(content.paragraphs, id: \.self) { p in
+                        Text(p).font(DSFont.body).foregroundStyle(DSColor.textPrimary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding()
+            }
+        }
+        .navigationTitle(chapters.indices.contains(index) ? chapters[index].name : media.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showsTOC = true } label: { Image(systemName: "list.bullet") }
+            }
+            ToolbarItem(placement: .bottomBar) {
+                HStack(spacing: 24) {
+                    Button { move(-1) } label: { Label(localized("上一章"), systemImage: "chevron.left") }
+                        .disabled(index <= 0)
+                    Button { move(1) } label: { Label(localized("下一章"), systemImage: "chevron.right") }
+                        .disabled(index >= chapters.count - 1)
+                }
+            }
+        }
+        .sheet(isPresented: $showsTOC) {
+            NavigationStack {
+                List(chapters, id: \.self) { ch in
+                    Button {
+                        index = ch.index
+                        showsTOC = false
+                    } label: {
+                        Text(ch.name).font(DSFont.subheadline)
+                            .foregroundStyle(ch.index == index ? DSColor.accent : DSColor.textPrimary)
+                    }
+                }
+                .navigationTitle(localized("目录"))
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .task { await load() }
+        .onChange(of: index) { _, _ in Task { await load() } }
+    }
+
+    @MainActor
+    private func load() async {
+        guard chapters.indices.contains(index) else { return }
+        loading = true
+        do { content = try await PluginProvider.content(pluginID, chapter: chapters[index]) }
+        catch { content = PluginChapterContent() }
+        loading = false
+    }
+
+    private func move(_ delta: Int) {
+        let next = index + delta
+        if chapters.indices.contains(next) { index = next }
     }
 }

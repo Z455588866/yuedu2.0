@@ -54,6 +54,19 @@ struct PluginPlayResult: Sendable {
     var streams: [PluginStream] = []
 }
 
+/// A novel chapter returned by chapters()/detail().
+struct PluginChapter: Identifiable, Hashable, Sendable {
+    var id: String
+    var name: String
+    var index: Int
+}
+
+/// Body of a novel chapter from content().
+struct PluginChapterContent: Sendable {
+    var paragraphs: [String] = []
+    var title: String = ""
+}
+
 // MARK: - Output cleaning (mirrors PluginOut safety rules)
 
 enum PluginOut {
@@ -197,6 +210,16 @@ enum PluginProvider {
             }
             if !parsed.isEmpty { lineNames.append("默认"); lines.append(parsed) }
         }
+        // 小说 detail 直接返回 chapters（番茄等）
+        if lines.isEmpty, let rawCh = o["chapters"] as? [[String: Any]] {
+            var parsed: [PluginEpisode] = []
+            for (i, ch) in rawCh.prefix(5000).enumerated() {
+                let cid = PluginOut.s(ch["id"], max: 500)
+                guard !cid.isEmpty else { continue }
+                parsed.append(PluginEpisode(id: cid, name: PluginOut.s(ch["name"], max: 120), index: i))
+            }
+            if !parsed.isEmpty { lineNames.append("目录"); lines.append(parsed) }
+        }
         return PluginDetail(item: item, desc: desc, lines: lines, lineNames: lineNames, tags: tags, status: status)
     }
 
@@ -256,7 +279,8 @@ enum PluginProvider {
             cover: PluginOut.url(o["cover"]),
             coverHeaders: PluginOut.headers(o["coverHeaders"]),
             subtitle: PluginOut.s(o["remarks"], max: 80).nilIfEmpty,
-            author: PluginOut.s(o["author"], max: 80).nilIfEmpty,
+            author: (PluginOut.s(o["author"], max: 80).nilIfEmpty
+                        ?? PluginOut.s(o["artist"], max: 80).nilIfEmpty),
             tags: PluginOut.strings(o["tags"]) + PluginOut.strings(o["badges"]),
             actors: PluginOut.strings(o["actors"]),
             episodeCount: PluginOut.int(o["episodeCount"]),
@@ -264,5 +288,55 @@ enum PluginProvider {
             followCount: PluginOut.int(o["followCount"]),
             rank: (o["rank"] as? NSNumber)?.intValue
         )
+    }
+
+    // MARK: - Novel
+
+    static func chapters(_ id: String, media: PluginMedia) async throws -> [PluginChapter] {
+        let r = try await PluginRuntime.call(id, "chapters", ["id": media.id, "bookId": media.id])
+        let o = (r as? [String: Any]) ?? [:]
+        var raw = o["chapters"] as? [[String: Any]] ?? []
+        if raw.isEmpty, let vols = o["volumes"] as? [[String: Any]] {
+            raw = vols.flatMap { $0["chapters"] as? [[String: Any]] ?? [] }
+        }
+        return raw.prefix(10_000).enumerated().compactMap { i, ch in
+            let cid = PluginOut.s(ch["id"], max: 500)
+            guard !cid.isEmpty else { return nil }
+            return PluginChapter(id: cid, name: PluginOut.s(ch["name"], max: 200), index: i)
+        }
+    }
+
+    static func content(_ id: String, chapter: PluginChapter) async throws -> PluginChapterContent {
+        let r = try await PluginRuntime.call(id, "content", ["chapterId": chapter.id, "id": chapter.id])
+        let o = (r as? [String: Any]) ?? [:]
+        var paragraphs: [String] = []
+        if let raw = o["paragraphs"] as? [[String: Any]] {
+            paragraphs = raw.compactMap { PluginOut.s($0["text"], max: 20_000).nilIfEmpty }
+        } else if let text = o["content"] as? String {
+            paragraphs = text.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        }
+        return PluginChapterContent(paragraphs: paragraphs, title: PluginOut.s(o["title"], max: 200))
+    }
+
+    // MARK: - Music
+
+    static func musicPlay(_ id: String, media: PluginMedia, quality: String = "lossless") async throws -> PluginPlayResult {
+        let r = try await PluginRuntime.call(id, "play", ["id": media.id, "quality": quality])
+        let o = (r as? [String: Any]) ?? [:]
+        var streams: [PluginStream] = []
+        if let raw = o["streams"] as? [[String: Any]] {
+            for s in raw.prefix(20) {
+                let url = PluginOut.url(s["url"])
+                guard !url.isEmpty else { continue }
+                streams.append(PluginStream(name: PluginOut.s(s["name"], max: 80),
+                                            url: url, format: PluginOut.s(s["format"], max: 20).nilIfEmpty,
+                                            headers: PluginOut.headers(s["headers"])))
+            }
+        }
+        if streams.isEmpty {
+            let url = PluginOut.url(o["url"])
+            if !url.isEmpty { streams.append(PluginStream(name: "默认", url: url)) }
+        }
+        return PluginPlayResult(streams: streams)
     }
 }
