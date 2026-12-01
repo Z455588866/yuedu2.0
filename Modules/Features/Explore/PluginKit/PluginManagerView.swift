@@ -253,6 +253,7 @@ struct PluginDetailView: View {
     @ObservedObject private var store = PluginStore.shared
     @State private var rec: InstalledPlugin?
     @State private var logs: [String] = []
+    @State private var verifyURL: URL?
 
     var body: some View {
         Group {
@@ -264,6 +265,14 @@ struct PluginDetailView: View {
                         } label: {
                             Label(localized("浏览插件内容"), systemImage: "square.grid.2x2.fill")
                         }
+                        Button {
+                            if let host = rec.manifest.httpDomains.first {
+                                verifyURL = URL(string: "https://" + host.replacingOccurrences(of: "*.", with: ""))
+                            }
+                        } label: {
+                            Label(localized("去验证 / 登录"), systemImage: "lock.shield")
+                        }
+                        .disabled(rec.manifest.httpDomains.isEmpty)
                     }
                     Section(localized("信息")) {
                         LabeledContent(localized("名称"), value: rec.manifest.name)
@@ -316,6 +325,11 @@ struct PluginDetailView: View {
         }
         .navigationTitle(rec?.manifest.name ?? localized("插件"))
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $verifyURL) { url in
+            PluginVerifySheet(pluginID: pluginID, url: url) {
+                logs = PluginLog.lines(pluginID)
+            }
+        }
         .onAppear {
             rec = store.plugin(pluginID)
             logs = PluginLog.lines(pluginID)

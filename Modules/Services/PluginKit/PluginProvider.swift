@@ -273,6 +273,9 @@ enum PluginProvider {
         guard !id.isEmpty else { return nil }
         let title = PluginOut.s(o["title"], max: 200)
         guard !title.isEmpty else { return nil }
+        // Host-side content rule: plugins cannot opt out (matches i短剧 ContentFilter).
+        let tags = PluginOut.strings(o["tags"]) + PluginOut.strings(o["badges"])
+        if ContentFilter.isBlocked([title] + tags + [id]) { return nil }
         return PluginMedia(
             id: id,
             title: title,
@@ -281,7 +284,7 @@ enum PluginProvider {
             subtitle: PluginOut.s(o["remarks"], max: 80).nilIfEmpty,
             author: (PluginOut.s(o["author"], max: 80).nilIfEmpty
                         ?? PluginOut.s(o["artist"], max: 80).nilIfEmpty),
-            tags: PluginOut.strings(o["tags"]) + PluginOut.strings(o["badges"]),
+            tags: tags,
             actors: PluginOut.strings(o["actors"]),
             episodeCount: PluginOut.int(o["episodeCount"]),
             playCount: PluginOut.int(o["playCount"]),

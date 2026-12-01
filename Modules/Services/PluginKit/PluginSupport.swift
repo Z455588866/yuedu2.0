@@ -1,5 +1,7 @@
 import Foundation
 import CryptoKit
+import Combine
+import WebKit
 
 // MARK: - Byte helpers (ported from i短剧 ByteUtils.swift)
 
@@ -87,17 +89,23 @@ enum CFCookies {
 }
 
 enum CFDetect {
-    private static let challengeTitles = ["just a moment", "请稍候", "請稍候", "attention required", "please wait",
-                                          "un instant", "einen moment", "しばらくお待ちください", "잠시만 기다리"]
+    static let challengeTitles = ["just a moment", "请稍候", "請稍候", "attention required", "please wait",
+                                  "un instant", "einen moment", "しばらくお待ちください", "잠시만 기다리"]
 
+    static func title(_ html: String) -> String {
+        (matches("<title[^>]*>([^<]*)</title>", String(html.prefix(20_000)))?.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    static func isChallengeTitle(_ t: String) -> Bool {
+        let l = t.lowercased()
+        return challengeTitles.contains { l.contains($0) }
+    }
     static func isChallenge(status: Int, headers: [AnyHashable: Any], body: String) -> Bool {
         func header(_ name: String) -> String? {
             headers.first { ($0.key as? String)?.lowercased() == name }.map { "\($0.value)".lowercased() }
         }
         if header("cf-mitigated") == "challenge" { return true }
         let head = String(body.prefix(8000)).lowercased()
-        let title = (matches("<title[^>]*>([^<]*)</title>", body)?[1] ?? "").lowercased()
-        if challengeTitles.contains(where: { title.contains($0) }) { return true }
+        if isChallengeTitle(title(body)) { return true }
         if head.contains("window._cf_chl_opt") || head.contains("cf_chl_opt") || head.contains("id=\"challenge-form\"")
             || head.contains("cf-browser-verification") || head.contains("id=\"challenge-stage\"") { return true }
         let cfServer = header("server")?.contains("cloudflare") ?? false
@@ -105,6 +113,15 @@ enum CFDetect {
             return body.count < 30_000 || head.contains("challenge-platform")
         }
         return false
+    }
+
+    enum Verdict: Equatable { case waiting, passed, passedWithoutClearance }
+
+    /// Whether the verify WebView has really cleared the check for `host`.
+    static func verdict(title: String, domChallenge: Bool, cookies: [HTTPCookie], host: String, elapsed: TimeInterval) -> Verdict {
+        if title.trimmingCharacters(in: .whitespaces).isEmpty || isChallengeTitle(title) || domChallenge { return .waiting }
+        if cookies.contains(where: { $0.name == "cf_clearance" && CFCookies.domain($0.domain, matches: host) }) { return .passed }
+        return elapsed >= 4 ? .passedWithoutClearance : .waiting
     }
 
     private static func matches(_ p: String, _ s: String) -> [String]? {
@@ -119,15 +136,32 @@ enum CFDetect {
     }
 }
 
-// MARK: - Cloudflare WebView pass (stub)
+// MARK: - Cloudflare WebView snapshot (ported from i短剧 CFSolver, minimal)
 
-/// Auto Cloudflare solving needs a hidden WKWebView bound to the plugin's own data store.
-/// Kept as a no-op stub so the runtime compiles on the reader host; explicit verification
-/// can be added later if a plugin needs it. Cookie/storage isolation still lives in PluginNet.
-enum PluginCF {
-    static func solveBlocking(_ ctx: PluginHostContext, url: URL) -> Bool { false }
-    static func fetchBlocking(_ ctx: PluginHostContext, url: URL) -> String? { nil }
-    static func removeStore(_ pluginID: String) async {}
+/// A single silent WebView challenge snapshot. `PluginCF` drives a hidden WKWebView and polls this.
+struct VerifySnapshot {
+    var title: String
+    var ua: String
+    var href: String
+    var domChallenge: Bool
+    var cookies: [HTTPCookie]
+}
+
+@MainActor final class CFSolver: NSObject {
+    static let shared = CFSolver()
+
+    static let probeJS = """
+    JSON.stringify({t: document.title || "", ua: navigator.userAgent || "", href: location.href,
+      c: !!(window._cf_chl_opt || document.querySelector('#challenge-form,#challenge-stage,#challenge-running,#cf-challenge-running,.cf-turnstile,[name="cf-turnstile-response"]'))})
+    """
+
+    func snapshot(_ wv: WKWebView) async -> VerifySnapshot? {
+        guard let raw = try? await wv.evaluateJavaScript(Self.probeJS) as? String,
+              let j = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { return nil }
+        let cookies = await wv.configuration.websiteDataStore.httpCookieStore.allCookies()
+        return VerifySnapshot(title: j["t"] as? String ?? "", ua: j["ua"] as? String ?? "", href: j["href"] as? String ?? "",
+                              domChallenge: j["c"] as? Bool ?? true, cookies: cookies)
+    }
 }
 
 // MARK: - Cache / model stubs used by PluginStore
@@ -145,6 +179,28 @@ enum PluginAccountManager {
 enum SourceGate {
     static var unlocked: Bool { true }
 }
-enum DebugPlugins {
-    static func seedIfRequested(_ store: Any) {}
+// MARK: - CMS 采集站 model stub (used by PluginDebug under #if DEBUG)
+
+/// Minimal 苹果CMS site record. The full MacCMS provider belongs to i短剧's site system;
+/// the plugin system only needs this value type for debug seeding / bookkeeping.
+struct CMSSite: Codable, Hashable, Identifiable {
+    var key: String
+    var name: String
+    var api: String
+    var adult: Bool = false
+    var enabled: Bool = true
+    var categories: [PluginCategory] = []
+    var origin: String = "manual"
+    var id: String { key }
+    static func key(for api: String) -> String {
+        String(Insecure.MD5.hash(data: Data(api.utf8)).map { String(format: "%02x", $0) }.joined().prefix(10))
+    }
+}
+
+@MainActor
+final class CMSStore: ObservableObject {
+    static let shared = CMSStore()
+    @Published private(set) var sites: [CMSSite] = []
+    func remove(_ key: String) { sites.removeAll { $0.key == key } }
+    func debugInsert(_ site: CMSSite) { sites.removeAll { $0.key == site.key }; sites.append(site) }
 }
