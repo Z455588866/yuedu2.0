@@ -7,6 +7,7 @@ struct PluginManagerView: View {
     @ObservedObject private var store = PluginStore.shared
     @State private var rows: [InstalledPlugin] = []
     @State private var showsPaste = false
+    @State private var showsImporter = false
     @State private var pasteText = ""
     @State private var importMessage: String?
     @State private var isImporting = false
@@ -124,6 +125,9 @@ struct PluginManagerView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button { showsImporter = true } label: {
+                        Label(localized("从文件导入"), systemImage: "square.and.arrow.down")
+                    }
                     Button { pasteText = UIPasteboard.general.string ?? ""; showsPaste = true } label: {
                         Label(localized("从剪贴板导入"), systemImage: "doc.on.clipboard")
                     }
@@ -140,6 +144,14 @@ struct PluginManagerView: View {
         }
         .navigationDestination(for: String.self) { id in
             PluginDetailView(pluginID: id)
+        }
+        .copiedFileImporter(
+            isPresented: $showsImporter,
+            allowedContentTypes: [.json, .plainText, .sourceCode, .idjPlugin]
+        ) { result in
+            guard case let .success(url) = result,
+                  let data = try? Data(contentsOf: url) else { return }
+            importFile(data)
         }
         .sheet(isPresented: $showsPaste) { pasteSheet }
         .sheet(isPresented: $showsSubscription) { subscriptionSheet }
@@ -240,6 +252,16 @@ struct PluginManagerView: View {
                 sync()
                 importMessage = localized("订阅已添加")
             }
+        } catch {
+            importMessage = String(format: localized("导入失败：%@"), error.localizedDescription)
+        }
+    }
+
+    /// 从文件导入：.idjplugin / manifest.json，与剪贴板走同一套安装确认流程。
+    private func importFile(_ data: Data) {
+        do {
+            let p = try PluginInstaller.prepare(bundle: data, origin: localized("文件"))
+            pending = p
         } catch {
             importMessage = String(format: localized("导入失败：%@"), error.localizedDescription)
         }
@@ -435,4 +457,9 @@ struct PluginInstallConfirmSheet: View {
 extension PluginStore {
     /// 渲染快照：显式读取，避免 @Observable 追踪在跨隔离域写入后不刷新。
     var allRows: [InstalledPlugin] { Self.allSnapshot() }
+}
+
+extension UTType {
+    /// i短剧 插件包（.idjplugin）：本质是 JSON，系统无内置类型，按扩展名声明。
+    static let idjPlugin = UTType(tag: "idjplugin", tagClass: .filenameExtension, conformingTo: .json) ?? .json
 }
