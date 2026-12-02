@@ -200,8 +200,8 @@ public enum IDuanJuDanmakuBridge {
     public typealias Provider = @Sendable (String, Int, String) async -> IDuanJuDanmakuFeed?
 
     /// 手动选源：宿主 present 自己的「选源 + 搜剧名」UI，选完把轨道通过 completion 回填。
-    /// 形参：剧名、集号、集标题、回填闭包。
-    public typealias ManualPicker = @Sendable (String, Int, String, (IDuanJuDanmakuFeed?) -> Void) -> Void
+    /// 形参：剧名、集号、集标题、回填闭包。回填闭包由宿主持有到用户选完为止，故为 escaping。
+    public typealias ManualPicker = @Sendable (String, Int, String, @escaping (IDuanJuDanmakuFeed?) -> Void) -> Void
 
     /// 是否已有宿主弹幕能力。播放器的弹幕按钮据此点亮。
     nonisolated(unsafe) public static var isAvailable: Bool = false
