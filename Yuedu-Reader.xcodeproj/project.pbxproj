@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		IDJ0000000000000000000001 /* IDuanJu in Frameworks */ = {isa = PBXBuildFile; productRef = IDJ0000000000000000000003 /* IDuanJu */; };
 		QJ0000000000000000000P03 /* CQuickJS in Frameworks */ = {isa = PBXBuildFile; productRef = QJ0000000000000000000P02 /* CQuickJS */; };
 		7C1FA00000000000000000A3 /* VLCKitSPM in Frameworks */ = {isa = PBXBuildFile; productRef = 7C1FA00000000000000000A2 /* VLCKitSPM */; };
 		1C081706E1002E557584EDC6 /* YueduCoreTextTypography in Frameworks */ = {isa = PBXBuildFile; productRef = 3D3ACA9A6DDE978E3B91280C /* YueduCoreTextTypography */; };
@@ -212,6 +213,7 @@
 				C1A7B2D3E4F5061728394A01 /* YueduNodeRuntime in Frameworks */,
 				C1A7B2D3E4F5061728394A14 /* YueduPythonRuntime in Frameworks */,
 				QJ0000000000000000000P03 /* CQuickJS in Frameworks */,
+				IDJ0000000000000000000001 /* IDuanJu in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -375,6 +377,7 @@
 				EC30E8EE1B7F4DA83ADB8821 /* CLexbor */,
 				C1A7B2D3E4F5061728394A13 /* YueduPythonRuntime */,
 				QJ0000000000000000000P02 /* CQuickJS */,
+				IDJ0000000000000000000003 /* IDuanJu */,
 			);
 			productName = "yuedu app";
 			productReference = 460D36592F51C5B8006E774C /* YueduReader.app */;
@@ -504,6 +507,7 @@
 				BBBB2222BBBB2222BBBB0003 /* XCLocalSwiftPackageReference "Packages/LNPopupUI" */,
 				C1A7B2D3E4F5061728394A12 /* XCLocalSwiftPackageReference "Packages/PythonRuntime" */,
 				QJ0000000000000000000P01 /* XCLocalSwiftPackageReference "Packages/QuickJS" */,
+				IDJ0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/IDuanJu" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 460D365A2F51C5B8006E774C /* Products */;
@@ -1235,6 +1239,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/QuickJS;
 		};
+		IDJ0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/IDuanJu" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/IDuanJu;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -1488,6 +1496,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = QJ0000000000000000000P01 /* XCLocalSwiftPackageReference "Packages/QuickJS" */;
 			productName = CQuickJS;
+		};
+		IDJ0000000000000000000003 /* IDuanJu */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = IDJ0000000000000000000002 /* XCLocalSwiftPackageReference "Packages/IDuanJu" */;
+			productName = IDuanJu;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

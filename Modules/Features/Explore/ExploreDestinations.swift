@@ -1,4 +1,5 @@
 import SwiftUI
+import IDuanJu
 
 // Unified library 5c, decision 5: one navigation path for Explore. Each kind of page is
 // registered once per stack through these modifiers, `remoteLibraryDestinations()` and
@@ -35,12 +36,12 @@ private struct ExploreRouteDestinations: ViewModifier {
             .navigationDestination(for: CatVodHomeRoute.self) { _ in
                 CatVodHomeView()
             }
-            // i短剧 风格插件门户：找剧 / 音乐。
+            // i短剧 整包门户：找剧 / 音乐（独立 SwiftPM 模块，全功能 + 原版 UI + 真玻璃）。
             .navigationDestination(for: PluginDramaPortalRoute.self) { _ in
-                PluginDramaPortalView()
+                IDuanJuDramaPortal()
             }
             .navigationDestination(for: PluginMusicPortalRoute.self) { _ in
-                PluginMusicPortalView()
+                IDuanJuMusicPortal()
             }
     }
 

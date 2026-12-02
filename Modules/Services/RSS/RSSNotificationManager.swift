@@ -2,6 +2,7 @@ import FirebaseCore
 import UIKit
 import UserNotifications
 import os
+import IDuanJu
 
 final class RSSNotificationManager: Sendable {
     static let shared = RSSNotificationManager()
@@ -213,7 +214,14 @@ final class RSSAppNotificationDelegate: NSObject, UIApplicationDelegate, UNUserN
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
         // The idiom of the window asking; without one, the iPhone mask, which iPad's contains.
-        ReaderOrientationController.shared.supportedMask(for: window?.traitCollection.userInterfaceIdiom ?? .phone)
+        let idiom = window?.traitCollection.userInterfaceIdiom ?? .phone
+        // i短剧 整包播放器请求横屏时（mask 不再是 portrait），让整包的方向优先，
+        // 这样全屏短剧 / 音乐MV 的横屏旋转与返回恢复都能正常工作。
+        let idjMask = IDuanJuOrientation.currentMask
+        if idjMask != .portrait {
+            return idjMask
+        }
+        return ReaderOrientationController.shared.supportedMask(for: idiom)
     }
 
     // MARK: - Remote notifications (回馈中心)
