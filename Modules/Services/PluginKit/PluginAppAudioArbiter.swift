@@ -65,7 +65,7 @@ final class PluginAppAudioArbiter: ObservableObject {
     var videoHooks: VideoHooks?
 
     private var headphoneUnpluggedDuringInterrupt = false
-    private var routeObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var routeObserver: NSObjectProtocol?
 
     private init() {
         let saved = UserDefaults.standard.string(forKey: Self.policyKey)
