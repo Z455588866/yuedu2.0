@@ -206,7 +206,7 @@ final class PluginStore: ObservableObject {
         save()
         BoardCache.invalidate(pluginID: id)
         ActorRankStore.invalidate()
-        PluginAccountManager.onPluginRemoved(id)
+        PluginAccountManager.shared.onPluginRemoved(id)
     }
 
     func setEnabled(_ id: String, _ on: Bool) {
@@ -242,7 +242,7 @@ final class PluginStore: ObservableObject {
             try? FileManager.default.removeItem(at: PluginPaths.dir(rec.id))
             Task { await PluginCF.removeStore(rec.id) }
             BoardCache.invalidate(pluginID: rec.id)
-            PluginAccountManager.onPluginRemoved(rec.id)
+            PluginAccountManager.shared.onPluginRemoved(rec.id)
         }
         plugins.removeAll { ids.contains($0.id) }
         save()
@@ -277,7 +277,7 @@ final class PluginStore: ObservableObject {
         BoardCache.invalidate(pluginID: id)
         ActorRankStore.invalidate()
         Task { await PluginCF.removeStore(id) }
-        PluginAccountManager.onPluginDataCleared(id)
+        PluginAccountManager.shared.onPluginDataCleared(id)
         PluginLog.add(id, "已清除 cookie / 存储 / 浏览器数据")
     }
 
