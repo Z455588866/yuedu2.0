@@ -232,3 +232,13 @@ struct CompatEmptyStateView: View {
 
     var body: some View { DSEmptyState(title, systemImage: systemImage, message: description) }
 }
+
+// MARK: - 调试滚动锚点
+// 原定义在 STVApp.swift（含 @main，整包作为模块时不能编译），此处补回供各页面引用。
+enum DebugScroll {
+    /// `STV_SCROLL=0.5` → initial scroll anchor for screenshot of lower sections.
+    static var anchor: UnitPoint {
+        guard let v = Double(ProcessInfo.processInfo.environment["STV_SCROLL"] ?? "") else { return .top }
+        return UnitPoint(x: 0.5, y: v)
+    }
+}
