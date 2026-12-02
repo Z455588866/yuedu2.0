@@ -577,8 +577,10 @@ struct PluginDetailView: View {
                         if logs.isEmpty {
                             Text(localized("暂无日志")).font(DSFont.caption).foregroundStyle(DSColor.textSecondary)
                         } else {
-                            ForEach(logs, id: \.self) { line in
-                                Text(line).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                            ForEach(Array(logs), id: \.self) { line in
+                                Text(line)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .textSelection(.enabled)
                             }
                         }
                         HStack {

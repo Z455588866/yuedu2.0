@@ -188,7 +188,7 @@ final class PluginMusicEngine: ObservableObject {
 
     func nextTrack(userInitiated: Bool = true) {
         guard !queue.isEmpty else { return }
-        let next: Int
+        var next: Int
         switch playMode {
         case .shuffle:
             if queue.count <= 1 { next = currentIndex }
@@ -565,7 +565,8 @@ final class PluginMusicEngine: ObservableObject {
         }
         c.changePlaybackPositionCommand.addTarget { @Sendable [weak self] event in
             guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
-            Task { @MainActor in self?.seek(to: e.positionTime) }
+            let position = e.positionTime
+            Task { @MainActor in self?.seek(to: position) }
             return .success
         }
     }

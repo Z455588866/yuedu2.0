@@ -759,7 +759,7 @@ struct PluginExtMusicSettingsView: View {
         let selected = store.settings.preferredQuality == q
         let fg = selected ? PluginYMTheme.accent(scheme) : PluginYMTheme.fg(scheme)
         return Button {
-            PluginMusicEngine.shared.switchQuality(to: q)
+            PluginMusicEngine.shared.switchQuality(to: PluginMusicQuality(rawValue: q.rawValue) ?? .exhigh)
             showToast("默认音质已设为 \(q.label)")
         } label: {
             HStack(spacing: 12) {
