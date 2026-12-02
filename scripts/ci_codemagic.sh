@@ -409,7 +409,7 @@ build_with() {
     -derivedDataPath "build-$name" \
     -jobs 4 \
     -clonedSourcePackagesDirPath build/SourcePackages \
-    -onlyUsePackageVersionsFromResolvedFile \
+    # [IDuanJu] 允许新增 MPVKit/TDLibKit 解析；resolve 步骤已缓存正确版本
     CODE_SIGNING_ALLOWED=NO \
     CODE_SIGN_IDENTITY="" \
     CODE_SIGNING_REQUIRED=NO \
@@ -532,7 +532,7 @@ diag_all_errors() {
     -derivedDataPath "build-diag" \
     -jobs 8 \
     -clonedSourcePackagesDirPath build/SourcePackages \
-    -onlyUsePackageVersionsFromResolvedFile \
+    # [IDuanJu] 允许新增 MPVKit/TDLibKit 解析；resolve 步骤已缓存正确版本
     CODE_SIGNING_ALLOWED=NO \
     CODE_SIGN_IDENTITY="" \
     CODE_SIGNING_REQUIRED=NO \
