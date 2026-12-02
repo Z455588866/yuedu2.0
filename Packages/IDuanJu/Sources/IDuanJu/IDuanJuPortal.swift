@@ -20,10 +20,14 @@ public enum IDuanJuBootstrap {
     @MainActor private static var warmedUp = false
 
     /// 同步部分：必须在任何站点网络请求之前注册 CF 反爬 hook。只执行一次。
+    /// CFSolver.install() 只写 nonisolated(unsafe) 全局闭包，线程安全，可从任意线程调用。
+    /// 绝不能用 MainActor.assumeIsolated：SwiftUI 在后台线程构建 navigationDestination
+    /// 的 destination（portal 的 init 在此执行）时，assumeIsolated 会直接 SIGABRT，
+    /// 表现为「三个入口点一下就自动返回 / 连续点击白屏黄色警告」（2026-12-02 事故根因）。
     public static func installIfNeeded() {
         guard !installed else { return }
         installed = true
-        MainActor.assumeIsolated { CFSolver.install() }
+        CFSolver.install()
     }
 
     /// 异步部分（主线程）：触发插件 / 采集站索引、恢复站点 cookie、WebDAV 同步与自动备份。
@@ -89,28 +93,28 @@ private struct IDuanJuStack<Content: View>: View {
 }
 
 /// i短剧「找剧」首页（红果 / 黄果 / 站点 / 插件聚合）。
+/// 启动初始化已在宿主 App 的 `yuedu_appApp.init()` 完成（对齐原版 STVApp.init），
+/// 与独立运行时由 STVApp 统一负责一致；这里只负责展示，不再有 View.init 副作用。
 public struct IDuanJuDramaPortal: View {
-    public init() { IDuanJuBootstrap.installIfNeeded() }
+    public init() {}
 
     public var body: some View {
         IDuanJuStack {
             HomeView()
                 .tint(STVTheme.accent)
         }
-        .task { await IDuanJuBootstrap.warmUp() }
     }
 }
 
 /// i短剧「音乐」首页（发现 / 排行 / 典藏 / 曲库）。
 public struct IDuanJuMusicPortal: View {
-    public init() { IDuanJuBootstrap.installIfNeeded() }
+    public init() {}
 
     public var body: some View {
         IDuanJuStack {
             MusicHomeView(isRootTab: false)
                 .tint(STVTheme.accent)
         }
-        .task { await IDuanJuBootstrap.warmUp() }
     }
 }
 

@@ -2,6 +2,7 @@ import Foundation
 import YueduCoreText
 import SwiftUI
 import GoogleSignIn
+import IDuanJu
 
 @main
 struct yuedu_appApp: App {
@@ -210,6 +211,13 @@ struct yuedu_appApp: App {
         UserFontStorageManager.shared.registerAllOnLaunch()
         GlobalSettings.shared.validateGlobalFontSelection()
         GlobalSettings.shared.loadInitialReaderStyleAssetRevision()
+
+        // i短剧整包（找剧 / 音乐 / 插件）的 App 级启动，与原版 STVApp.init() 一致：
+        // 在进程启动、主线程安装 CF 反爬 hook 并预热插件 / 采集站 / cookie / 同步。
+        // 关键：必须与 App 启动对齐，不能放进 portal 的 View.init——SwiftUI 会用后台线程
+        // 构建 navigationDestination 的 destination，那里执行主线程假设会直接 SIGABRT。
+        IDuanJuBootstrap.installIfNeeded()
+        Task { @MainActor in await IDuanJuBootstrap.warmUp() }
     }
 
     /// Presents the book-source import sheet whenever the deep-link handler
