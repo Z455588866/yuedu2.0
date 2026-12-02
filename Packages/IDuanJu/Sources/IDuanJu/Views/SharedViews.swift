@@ -90,7 +90,6 @@ enum Route: Hashable {
     case history
     case sources
     case licenses
-    case downloads
     case mangaHome
     case musicHome
     case musicSettings
@@ -160,7 +159,6 @@ extension View {
         case .history: LibraryListView(kind: .history)
         case .sources: SourcesView()
         case .licenses: LicensesView()
-        case .downloads: DownloadsView()
         case .mangaHome: MangaHomeView()
         case .musicHome: MusicHomeView(isRootTab: false)
         case .musicSettings: MusicSettingsView()

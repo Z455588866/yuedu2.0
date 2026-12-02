@@ -119,11 +119,8 @@ final class SourceGate: ObservableObject {
         if s.isDynamic { return (!s.isAdult || unlocked) && Sites.all.contains(s) }
         return s == .huangguo ? showHuangguo : s.isBuiltin || (unlocked && enabled.contains(s))
     }
-    /// Series-level check: Telegram videos from adult channels follow the adult-channel switch.
-    func isVisible(_ s: HGSeries) -> Bool {
-        guard s.source == .telegram else { return isVisible(s.source) }
-        return !(s.tags.contains(TGVideoProvider.adultTag)) || showAdultChannels
-    }
+    /// Series-level check: 按所属片源的可见性判断。
+    func isVisible(_ s: HGSeries) -> Bool { isVisible(s.source) }
     /// Sources offered in the search tab strip (installed video/shortdrama plugins + CMS sites).
     var searchSources: [DramaSource] { visibleSites }
 

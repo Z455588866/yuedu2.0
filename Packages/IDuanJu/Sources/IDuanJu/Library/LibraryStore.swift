@@ -435,13 +435,6 @@ final class LibraryStore: ObservableObject {
         if let u = src.tvboxUID { return "tvb:\(u):\(series.seriesId)" }
         if let u = src.tvboxLiveUID { return "tvl:\(u)" }
         if src == .huangguo { return "huangguo:\(series.seriesId.replacingOccurrences(of: "/", with: "~"))" }
-        if src == .telegram {
-            let slashParts = series.seriesId.split(separator: "/").map(String.init)
-            if slashParts.count == 3, Int(slashParts[1]) != nil, Int(slashParts[2]) != nil {
-                return "tg:\(slashParts[0]):\(slashParts[1]):\(slashParts[2])"
-            }
-            return "tg:\(series.seriesId)"
-        }
         return "\(src.rawValue):\(series.seriesId)"
     }
 
@@ -484,13 +477,6 @@ final class LibraryStore: ObservableObject {
             return (.huangguo, String(sid.dropFirst(9)).replacingOccurrences(of: "~", with: "/"))
         } else if sid.hasPrefix("hg:") {
             return (.huangguo, String(sid.dropFirst(3)).replacingOccurrences(of: "~", with: "/"))
-        } else if sid.hasPrefix("tg:") {
-            let rest = String(sid.dropFirst(3))
-            let colonParts = rest.split(separator: ":").map(String.init)
-            if colonParts.count == 3, Int(colonParts[1]) != nil, Int(colonParts[2]) != nil {
-                return (.telegram, "\(colonParts[0])/\(colonParts[1])/\(colonParts[2])")
-            }
-            return (.telegram, rest)
         }
         return (.hongguo, sid)
     }

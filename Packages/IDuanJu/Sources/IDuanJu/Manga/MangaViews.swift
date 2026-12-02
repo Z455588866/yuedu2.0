@@ -609,6 +609,58 @@ struct MangaReaderView: View {
 }
 
 /// Full-width page that keeps the image's aspect ratio.
+/// 横向翻页模式的单页缩放：双指缩放 + 放大后拖动平移；缩放状态回传给外层，
+/// 让翻页手势在放大时让位。
+private struct ZoomableImage: View {
+    let url: String
+    var headers: [String: String] = [:]
+    @Binding var zoomed: Bool
+    @State private var scale: CGFloat = 1
+    @State private var baseScale: CGFloat = 1
+    @State private var offset: CGSize = .zero
+    @State private var baseOffset: CGSize = .zero
+
+    var body: some View {
+        MangaPageImage(url: url, headers: headers)
+            .scaleEffect(scale)
+            .offset(offset)
+            .gesture(
+                MagnificationGesture()
+                    .onChanged { value in
+                        scale = max(1, min(4, baseScale * value))
+                        zoomed = scale > 1.01
+                    }
+                    .onEnded { _ in
+                        baseScale = scale
+                        if scale <= 1.01 { resetOffset() }
+                        zoomed = scale > 1.01
+                    }
+            )
+            .simultaneousGesture(
+                DragGesture()
+                    .onChanged { value in
+                        guard scale > 1.01 else { return }
+                        offset = CGSize(width: baseOffset.width + value.translation.width,
+                                        height: baseOffset.height + value.translation.height)
+                    }
+                    .onEnded { _ in baseOffset = offset }
+            )
+            .onTapGesture(count: 2) {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    scale = scale > 1.01 ? 1 : 2.5
+                    baseScale = scale
+                    if scale <= 1.01 { resetOffset() }
+                }
+                zoomed = scale > 1.01
+            }
+    }
+
+    private func resetOffset() {
+        offset = .zero
+        baseOffset = .zero
+    }
+}
+
 struct MangaPageImage: View {
     let url: String
     var headers: [String: String] = [:]

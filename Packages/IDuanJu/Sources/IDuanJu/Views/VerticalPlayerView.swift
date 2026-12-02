@@ -634,8 +634,6 @@ struct PlayerScreen: View {
                 onAdjustBegan: { adjuster.begin($0) },
                 onAdjustChanged: { adjuster.change($0, fraction: $1) },
                 onAdjustEnded: { adjuster.end() },
-                seekEnabled: !co.isLive && !locked && co.duration > 0,
-                currentFraction: { co.duration > 0 ? co.clock.sample.time / co.duration : 0 },
                 onSeekBegan: {
                     scrubbing = true
                     horizontalSeek = (co.duration > 0 ? co.clock.sample.time / co.duration : 0,
@@ -655,6 +653,8 @@ struct PlayerScreen: View {
                     co.clock.scrubPreview = nil
                     withAnimation(.easeOut(duration: 0.12)) { scrubbing = false }
                 },
+                seekEnabled: !co.isLive && !locked && co.duration > 0,
+                currentFraction: { co.duration > 0 ? co.clock.sample.time / co.duration : 0 },
                 onPinchFill: { fill in
                     guard fill != fillScreen else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { fillScreen = fill }
