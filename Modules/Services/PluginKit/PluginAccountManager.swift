@@ -97,7 +97,7 @@ final class PluginAccountManager: ObservableObject {
         let token = PluginOut.s(o["token"], max: 500)
         var rawImg = PluginOut.s(o["qrImage"], max: 1_000_000).trimmingCharacters(in: .whitespacesAndNewlines)
         if let comma = rawImg.range(of: "base64,") { rawImg = String(rawImg[comma.upperBound...]) }
-        let qrUrl = PluginOut.url(o["qrUrl"]).nilIfEmpty
+        let qrUrl = PluginOut.url(o["qrUrl"]).pluginNilIfEmpty
         guard !token.isEmpty || !rawImg.isEmpty || qrUrl != nil else {
             throw PluginError.runtime(code: "E_PARSE", message: localized("插件未返回有效的登录二维码"))
         }

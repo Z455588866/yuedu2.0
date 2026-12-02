@@ -63,7 +63,7 @@ struct PluginMusicPortalView: View {
     private var ambientBackdrop: some View {
         ZStack {
             DSColor.background.ignoresSafeArea()
-            if let cover = engine.currentTrack?.cover.nilIfEmpty, let url = URL(string: cover) {
+            if let cover = engine.currentTrack?.cover.pluginNilIfEmpty, let url = URL(string: cover) {
                 AsyncImage(url: url) { phase in
                     if case .success(let image) = phase {
                         image.resizable().scaledToFill()

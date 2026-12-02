@@ -91,7 +91,7 @@ enum PluginOut {
         if let a = v as? [Any] { arr = a }
         else if let s = v as? String { arr = s.split(separator: ",").map(String.init) }
         else { return [] }
-        return Array(arr.prefix(max).compactMap { self.s($0, max: 80).nilIfEmpty }.prefix(max))
+        return Array(arr.prefix(max).compactMap { self.s($0, max: 80).pluginNilIfEmpty }.prefix(max))
     }
 
     static func headers(_ v: Any?) -> [String: String] {
@@ -117,14 +117,14 @@ enum PluginOut {
             guard !id.isEmpty, !name.isEmpty else { return nil }
             return PluginCategory(id: id, name: name,
                                   isRank: (c["isRank"] as? Bool) ?? false,
-                                  group: s(c["group"], max: 60).nilIfEmpty)
+                                  group: s(c["group"], max: 60).pluginNilIfEmpty)
         }
         return all
     }
 }
 
 extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
+    var pluginNilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 // MARK: - Provider
@@ -243,7 +243,7 @@ enum PluginProvider {
                 streams.append(PluginStream(
                     name: PluginOut.s(s["name"], max: 80),
                     url: url,
-                    format: PluginOut.s(s["format"], max: 20).nilIfEmpty,
+                    format: PluginOut.s(s["format"], max: 20).pluginNilIfEmpty,
                     headers: PluginOut.headers(s["headers"])
                 ))
             }
@@ -281,9 +281,9 @@ enum PluginProvider {
             title: title,
             cover: PluginOut.url(o["cover"]),
             coverHeaders: PluginOut.headers(o["coverHeaders"]),
-            subtitle: PluginOut.s(o["remarks"], max: 80).nilIfEmpty,
-            author: (PluginOut.s(o["author"], max: 80).nilIfEmpty
-                        ?? PluginOut.s(o["artist"], max: 80).nilIfEmpty),
+            subtitle: PluginOut.s(o["remarks"], max: 80).pluginNilIfEmpty,
+            author: (PluginOut.s(o["author"], max: 80).pluginNilIfEmpty
+                        ?? PluginOut.s(o["artist"], max: 80).pluginNilIfEmpty),
             tags: tags,
             actors: PluginOut.strings(o["actors"]),
             episodeCount: PluginOut.int(o["episodeCount"]),
@@ -314,7 +314,7 @@ enum PluginProvider {
         let o = (r as? [String: Any]) ?? [:]
         var paragraphs: [String] = []
         if let raw = o["paragraphs"] as? [[String: Any]] {
-            paragraphs = raw.compactMap { PluginOut.s($0["text"], max: 20_000).nilIfEmpty }
+            paragraphs = raw.compactMap { PluginOut.s($0["text"], max: 20_000).pluginNilIfEmpty }
         } else if let text = o["content"] as? String {
             paragraphs = text.split(separator: "\n").map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         }
@@ -332,7 +332,7 @@ enum PluginProvider {
                 let url = PluginOut.url(s["url"])
                 guard !url.isEmpty else { continue }
                 streams.append(PluginStream(name: PluginOut.s(s["name"], max: 80),
-                                            url: url, format: PluginOut.s(s["format"], max: 20).nilIfEmpty,
+                                            url: url, format: PluginOut.s(s["format"], max: 20).pluginNilIfEmpty,
                                             headers: PluginOut.headers(s["headers"])))
             }
         }

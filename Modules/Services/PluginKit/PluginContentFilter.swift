@@ -43,7 +43,7 @@ struct ContentFilterRules {
 
 /// Holds the user-editable lists. Reads are lock-guarded because providers filter on their own queues;
 /// writes come from the settings page on the main actor.
-final class ContentFilterStore: ObservableObject {
+final class ContentFilterStore: ObservableObject, @unchecked Sendable {
     static let shared = ContentFilterStore()
 
     // MARK: defaults (seed + 恢复默认)

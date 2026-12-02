@@ -32,8 +32,8 @@ enum PluginMusicProvider {
             headers: PluginOut.headers(o["headers"]),
             pluginId: pluginId,
             extraHash: PluginOut.s(o["extraHash"], max: 200),
-            artistId: PluginOut.s(o["artistId"], max: 200).nilIfEmpty,
-            albumId: PluginOut.s(o["albumId"], max: 200).nilIfEmpty
+            artistId: PluginOut.s(o["artistId"], max: 200).pluginNilIfEmpty,
+            albumId: PluginOut.s(o["albumId"], max: 200).pluginNilIfEmpty
         )
     }
 
@@ -156,8 +156,8 @@ enum PluginMusicProvider {
             name: finalName,
             artist: PluginOut.s(o["artist"], max: 120),
             cover: PluginOut.url(o["cover"]),
-            releaseDate: PluginOut.s(o["releaseDate"], max: 40).nilIfEmpty,
-            company: PluginOut.s(o["company"], max: 120).nilIfEmpty,
+            releaseDate: PluginOut.s(o["releaseDate"], max: 40).pluginNilIfEmpty,
+            company: PluginOut.s(o["company"], max: 120).pluginNilIfEmpty,
             desc: PluginOut.s(o["description"], max: 2000),
             tracks: tracks(o["tracks"], pluginId: id, max: 300)
         )
@@ -175,8 +175,8 @@ enum PluginMusicProvider {
         }
         let o = object(r)
         let lrc = PluginOut.s(o["lrc"], max: 200_000)
-        let tlyric = PluginOut.s(o["tlyric"], max: 200_000).nilIfEmpty
-        let romalrc = PluginOut.s(o["romalrc"], max: 200_000).nilIfEmpty
+        let tlyric = PluginOut.s(o["tlyric"], max: 200_000).pluginNilIfEmpty
+        let romalrc = PluginOut.s(o["romalrc"], max: 200_000).pluginNilIfEmpty
         return PluginMusicLyricsParser.parse(lrc: lrc, translation: tlyric, romaji: romalrc)
     }
 
@@ -201,9 +201,9 @@ enum PluginMusicProvider {
                 let url = PluginOut.url(s["url"])
                 guard !url.isEmpty else { continue }
                 streams.append(PluginStream(
-                    name: PluginOut.s(s["name"], max: 60).nilIfEmpty ?? PluginOut.s(s["quality"], max: 60),
+                    name: PluginOut.s(s["name"], max: 60).pluginNilIfEmpty ?? PluginOut.s(s["quality"], max: 60),
                     url: url,
-                    format: PluginOut.s(s["format"], max: 20).nilIfEmpty,
+                    format: PluginOut.s(s["format"], max: 20).pluginNilIfEmpty,
                     headers: PluginOut.headers(s["headers"])
                 ))
             }

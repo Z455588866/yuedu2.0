@@ -401,7 +401,7 @@ final class PluginMusicEngine: ObservableObject {
     }
 
     private func loadCover(for track: PluginMusicTrack, generation gen: Int) {
-        guard let urlString = track.cover.nilIfEmpty, let url = URL(string: urlString) else { return }
+        guard let urlString = track.cover.pluginNilIfEmpty, let url = URL(string: urlString) else { return }
         coverTask?.cancel()
         coverTask = Task { @MainActor [weak self] in
             var request = URLRequest(url: url)
