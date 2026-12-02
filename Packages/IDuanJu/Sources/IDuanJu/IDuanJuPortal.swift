@@ -20,11 +20,11 @@ public enum IDuanJuBootstrap {
     @MainActor private static var warmedUp = false
 
     /// 同步部分：必须在任何站点网络请求之前注册 CF 反爬 hook。只执行一次。
-    /// 只做闭包赋值（线程安全），不碰 MainActor 状态，可从任意线程调用。
+    /// CFSolver 是 @MainActor，故用 assumeIsolated（SwiftUI View.init 必在主线程，与原版 STVApp.init 一致）。
     public static func installIfNeeded() {
         guard !installed else { return }
         installed = true
-        CFSolver.install()
+        MainActor.assumeIsolated { CFSolver.install() }
     }
 
     /// 异步部分（主线程）：触发插件 / 采集站索引、恢复站点 cookie、WebDAV 同步与自动备份。
