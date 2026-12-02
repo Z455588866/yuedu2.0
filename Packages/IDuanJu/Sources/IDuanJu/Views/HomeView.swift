@@ -35,7 +35,7 @@ enum HomeSource: Hashable, Identifiable {
     case site(DramaSource)
     /// Shown when no video/shortdrama plugins or CMS sites are installed yet.
     case discoverEmpty
-    /// Telegram 频道 feed (not a drama source; its page is `ChannelFeedView`).
+    /// 功能频道（已移除）。
     case channels
     /// 漫画 (MangaHomeView).
     case manga
@@ -101,7 +101,6 @@ enum HomeSource: Hashable, Identifiable {
             return true
         }
         var list: [HomeSource] = nonTVBoxSites.isEmpty ? [.discoverEmpty] : nonTVBoxSites.map { .site($0) }
-        if g.showChannelsTab { list.append(.channels) }
         if g.showMangaTab { list.append(.manga) }
         return list
     }
@@ -1998,7 +1997,8 @@ private struct HomePage: View {
     var body: some View {
         switch source {
         case .discoverEmpty: HomePluginsEmptyPage()
-        case .channels: ChannelFeedView(embedded: true)
+        case .channels:
+            ContentUnavailableView { Label("频道功能已移除", systemImage: "paperplane") }
         case .manga: MangaHomeView(embedded: true)
         case .novel: NovelHomeView(embedded: true)
         default: HomeFeedPage(source: source, isPrimary: isPrimary, tab: $tab)

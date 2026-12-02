@@ -89,7 +89,7 @@ final class SourceGate: ObservableObject {
         #if DEBUG
         if ProcessInfo.processInfo.environment["STV_TAB"] == "1" { showTVBoxTab = true }
         if ProcessInfo.processInfo.environment["STV_CMS_FIXTURE"] == "1" { enableCMS = true }
-        // Simulator screenshot hook: STV_SOURCES=jable,missav enables those sites for this run.
+        // Simulator screenshot hook: STV_SOURCES enables selected sites for this run.
         if let e = ProcessInfo.processInfo.environment["STV_SOURCES"], !e.isEmpty {
             enabled = Set(e.split(separator: ",").compactMap { DramaSource(rawValue: String($0)) })
             huangguo = e.split(separator: ",").contains("huangguo")

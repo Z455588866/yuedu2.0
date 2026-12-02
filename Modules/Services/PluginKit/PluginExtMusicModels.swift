@@ -1303,6 +1303,6 @@ struct PluginResolvedAudio {
 // MARK: - String helpers used by the ported external-music hub/provider
 
 extension String {
-    /// Returns self when non-empty, otherwise the fallback (ported from i短剧 JableProvider).
+    /// Returns self when non-empty, otherwise the fallback.
     func nonEmptyOr(_ fallback: String) -> String { isEmpty ? fallback : self }
 }

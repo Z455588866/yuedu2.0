@@ -1249,9 +1249,6 @@ struct PluginsView: View {
 
     private static let iosNativeBundledIDs: Set<String> = [
         "com.iduanju.hongguo", "com.iduanju.huangguo",
-        "com.idj.bundled.jable", "com.idj.bundled.missav", "com.idj.bundled.hanime1", "com.idj.bundled.eporner",
-        "com.idj.bundled.xvideos", "com.idj.bundled.xnxx", "com.idj.bundled.pornhub", "com.idj.bundled.youporn",
-        "com.idj.bundled.redtube", "com.idj.bundled.hqporner",
     ]
     private var recommended: [(name: String, manifest: PluginManifest, data: Data)] {
         bundled.filter {

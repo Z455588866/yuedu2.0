@@ -592,22 +592,7 @@ struct ShimmerBlock: View {
 /// Extra request headers some cover CDNs need (hotlink protection). Filled from live probes.
 enum CoverHeaders {
     /// Host suffix → Referer. Live probe 2026-11: pix-cdn77.phncdn.com answers 403 without the
-    /// pornhub Referer (pix-fl / ei don't care); the others are hotlink-protected CDNs where sending
-    /// the site's own Referer is what a browser does anyway.
-    static let referers: [(String, String)] = [
-        ("phncdn.com", "https://www.pornhub.com/"),
-        ("xvideos-cdn.com", "https://www.xvideos.com/"),
-        ("xnxx-cdn.com", "https://www.xnxx.com/"),
-        ("hembed.com", "https://hanime1.me/"),
-        ("jable.tv", "https://jable.tv/"),
-        ("mrstcdn.store", "https://missav.ws/"),
-        ("fourhoi.com", "https://missav.ws/"),
-        ("supjav.com", "https://supjav.com/"),
-        ("eporner.com", "https://www.eporner.com/"),
-        ("ypncdn.com", "https://www.youporn.com/"),
-        ("rdtcdn.com", "https://www.redtube.com/"),
-        ("hqporner.com", "https://hqporner.com/"),
-    ]
+    static let referers: [(String, String)] = []
     static func `for`(url: String) -> [String: String] {
         guard let h = URL(string: url)?.host?.lowercased() else { return [:] }
         for (suffix, ref) in referers where h == suffix || h.hasSuffix("." + suffix) { return ["Referer": ref] }

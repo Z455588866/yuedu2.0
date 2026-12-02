@@ -90,12 +90,7 @@ enum Route: Hashable {
     case history
     case sources
     case licenses
-    case channels
-    case tgManage
-    case tgRules
-    case tgSearch(String?)
     case downloads
-    case tdlib
     case mangaHome
     case musicHome
     case musicSettings
@@ -142,12 +137,7 @@ extension View {
             case .history: LibraryListView(kind: .history)
             case .sources: SourcesView()
             case .licenses: LicensesView()
-            case .channels: ChannelFeedView()
-            case .tgManage: TGManageView()
-            case .tgRules: TGRulesView()
-            case .tgSearch(let c): TGSearchView(channel: c)
             case .downloads: DownloadsView()
-            case .tdlib: TDLibSettingsView()
             case .mangaHome: MangaHomeView()
             case .musicHome: MusicHomeView(isRootTab: false)
             case .musicSettings: MusicSettingsView()

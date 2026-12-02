@@ -69,7 +69,7 @@ enum HTML {
         groups("<meta\\b[^>]*(?:name|property)=[\"'](?:description|og:description)[\"'][^>]*content=[\"']([^\"']+)[\"'][^>]*>", h).map { unescape($0[1]) } ?? ""
     }
     /// Path (+query) of an absolute URL, keeping the trailing slash — `URL.path` drops it, and
-    /// e.g. jable.tv answers `/videos/<id>` (no slash) with 404.
+    /// e.g. some sites answer `/videos/<id>` (no slash) with 404.
     static func sitePath(_ url: String) -> String? {
         guard let c = URLComponents(string: url), c.host != nil else { return nil }
         let p = c.percentEncodedPath.isEmpty ? "/" : c.percentEncodedPath

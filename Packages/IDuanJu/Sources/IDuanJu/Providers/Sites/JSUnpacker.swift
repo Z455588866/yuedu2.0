@@ -1,7 +1,7 @@
 import Foundation
 
 /// Dean Edwards `eval(function(p,a,c,k,e,d){…})` unpacker — pure string substitution, never runs remote JS.
-/// Port of UAV-Downloader `sites/missav.py::_unpack_js_eval` (Apache-2.0), incl. its guards.
+/// JS eval unpacking (ported from UAV-Downloader, Apache-2.0).
 enum JSUnpacker {
     static func unpack(_ script: String) -> String? {
         guard let m = HTML.groups("eval\\(function\\(p,a,c,k,e,d\\)\\{.*?\\}\\('(.*?)',\\s*(\\d+),\\s*(\\d+),\\s*'([^']*)'\\s*\\.split\\('\\|'\\)", script),

@@ -8,8 +8,8 @@ struct SourcesView: View {
     @ObservedObject private var cmsStore = CMSStore.shared
     @ObservedObject private var danmaku = DanmakuSettings.shared
     @State private var message: String?
-    @State private var showHomeOrder = false
     @State private var showAdultManage = false
+    @State private var showHomeOrder = false
     @State private var bufferMB = BufferSettings.megabytes
     @State private var cacheBytes: Int64 = 0
     @State private var adStrip = HLSAdFilter.enabled
@@ -77,12 +77,9 @@ struct SourcesView: View {
                             }
                         }
                     }
-                    DSSection("频道与漫画（默认隐藏）",
-                              footer: "开启后，已安装的成人插件、频道或漫画源才会出现在「发现」和「搜索」里；关闭后收藏、观看记录仍保留在本机，只是不再显示。",
+                    DSSection("漫画（默认隐藏）",
+                              footer: "开启后，已安装的漫画源才会出现在「发现」和「搜索」里。",
                               separatorInset: 58) {
-                        DSToggleRow("成人 Telegram 频道", isOn: Binding(get: { gate.adultChannels }, set: { gate.setAdultChannels($0) }), icon: "paperplane",
-                                    subtitle: "你标记为成人的 Telegram 频道；开启后才出现在「频道」")
-                            .accessibilityIdentifier("sources.adultChannels")
                         DSToggleRow("成人漫画源", isOn: Binding(get: { gate.adultManga }, set: { gate.setAdultManga($0) }), icon: "book.closed",
                                     subtitle: "控制你自行安装的漫画插件")
                     }
@@ -335,21 +332,8 @@ struct SourcesView: View {
     }
 
     static func note(_ s: DramaSource) -> String {
-        switch s {
-        case .jable: "HLS 直连 · 镜像 jable.tv / fs1.app"
-        case .missav: "HLS 1080P/720P/480P/360P · 5 个镜像自动探测（.fans/.media 免验证）"
-        case .hanime1: "MP4 直链（带签名）· 常需 Cloudflare 验证"
-        case .supjav: "多线路（FST/VOE/TV/ST…，不含 LUC）· HLS 经本机代理去伪装头"
-        case .eporner: "官方公开 API · HLS + MP4 多画质 · 大陆直连可达"
-        case .xvideos: "HLS 自适应 + MP4 · 需代理"
-        case .xnxx: "HLS 自适应 + MP4 · 需代理"
-        case .pornhub: "HLS 1080P/720P/480P · 需代理"
-        case .youporn: "HLS + MP4 多画质 · 需代理"
-        case .redtube: "HLS + MP4 多画质 · 需代理"
-        case .hqporner: "MP4 多画质（mydaddy.cc 嵌入页）· 需代理"
-        default: s.pluginID != nil ? "JS 插件 · " + (PluginStore.snapshot(s.pluginID!)?.manifest.httpDomains.first ?? "") :
+        s.pluginID != nil ? "JS 插件 · " + (PluginStore.snapshot(s.pluginID!)?.manifest.httpDomains.first ?? "") :
                  s.cmsKey != nil ? "苹果 CMS 采集站 · " + (CMSStore.site(s.cmsKey!).flatMap { URL(string: $0.api)?.host } ?? "") : s.siteHost
-        }
     }
 }
 
@@ -427,7 +411,7 @@ struct LicensesView: View {
                         .font(.subheadline).foregroundStyle(STVTheme.secondary)
                     Link("github.com/Alos21750/UAV-Downloader", destination: URL(string: "https://github.com/Alos21750/UAV-Downloader")!)
                         .font(.subheadline).tint(STVTheme.accent)
-                    Text("i短剧 的 MissAV / Jable / SupJav / Hanime1 解析逻辑移植并改写自该项目（基于 commit de92300（2026-11-10 复查仍为最新），Python → Swift，HTML 解析改为正则）。修改内容：站点列表、详情与播放地址解析的 Swift 重写，以及与 i短剧 播放器的对接。")
+                    Text("相关解析逻辑移植并改写自该项目（Python → Swift）。")
                         .font(.caption).foregroundStyle(STVTheme.secondary)
                     Button { withAnimation(DS.panel) { expanded.toggle() } } label: { MiniButtonLabel(title: expanded ? "收起许可证全文" : "查看 Apache-2.0 全文") }.buttonStyle(PressScale())
                     if expanded {
@@ -443,7 +427,7 @@ struct LicensesView: View {
                     Text("The Unlicense（公共领域）").font(.subheadline).foregroundStyle(STVTheme.secondary)
                     Link("github.com/yt-dlp/yt-dlp", destination: URL(string: "https://github.com/yt-dlp/yt-dlp")!)
                         .font(.subheadline).tint(STVTheme.accent)
-                    Text("Eporner / XVideos / XNXX / Pornhub 的页面结构与接口（Eporner xhr 哈希、html5player、mediaDefinitions）参考了 yt-dlp 的对应 extractor，代码为独立的 Swift 实现。")
+                    Text("部分页面结构与接口参考了 yt-dlp 的对应 extractor，代码为独立的 Swift 实现。")
                         .font(.caption).foregroundStyle(STVTheme.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -502,6 +486,7 @@ struct SiteLogView: View {
     @State private var lines: [String] = []
     @State private var summary: [String] = []
     @State private var message: String?
+    @State private var showAdultManage = false
 
     private static func summarize() -> [String] {
         let jar = HTTPCookieStorage.shared.cookies ?? []

@@ -15,20 +15,8 @@ struct DramaSource: RawRepresentable, Hashable, Codable, Identifiable, Sendable 
 
     static let hongguo = DramaSource("hongguo")
     static let huangguo = DramaSource("huangguo")
-    static let jable = DramaSource("jable")
-    static let missav = DramaSource("missav")
-    static let hanime1 = DramaSource("hanime1")
-    static let supjav = DramaSource("supjav")
-    static let eporner = DramaSource("eporner")
-    static let xvideos = DramaSource("xvideos")
-    static let xnxx = DramaSource("xnxx")
-    static let pornhub = DramaSource("pornhub")
-    static let youporn = DramaSource("youporn")
-    static let redtube = DramaSource("redtube")
-    static let hqporner = DramaSource("hqporner")
     static let legado = DramaSource("legado")
-    static let telegram = DramaSource("telegram")
-    static let builtins: [DramaSource] = [.hongguo, .huangguo, .jable, .missav, .hanime1, .supjav, .eporner, .xvideos, .xnxx, .pornhub, .youporn, .redtube, .hqporner, .telegram]
+    static let builtins: [DramaSource] = [.hongguo, .huangguo]
 
     static func plugin(_ id: String) -> DramaSource { DramaSource("p." + id) }
     static func cms(_ key: String) -> DramaSource { DramaSource("cms." + key) }
@@ -50,19 +38,7 @@ struct DramaSource: RawRepresentable, Hashable, Codable, Identifiable, Sendable 
         switch self {
         case .hongguo: "红果短剧"
         case .huangguo: "黄果短剧"
-        case .jable: "Jable"
-        case .missav: "MissAV"
-        case .hanime1: "Hanime1"
-        case .supjav: "SupJav"
-        case .eporner: "Eporner"
-        case .xvideos: "XVideos"
-        case .xnxx: "XNXX"
-        case .pornhub: "Pornhub"
-        case .youporn: "YouPorn"
-        case .redtube: "RedTube"
-        case .hqporner: "HQPorner"
         case .legado: "视频书"
-        case .telegram: "Telegram"
         default:
             if let p = pluginID { PluginStore.snapshot(p)?.manifest.name ?? "插件（已移除）" }
             else if let k = cmsKey { CMSStore.site(k)?.name ?? "采集站（已移除）" }

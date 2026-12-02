@@ -1,6 +1,5 @@
 import Foundation
 
-// Multi-source long-video sites (MissAV / Jable / SupJav / Hanime1).
 // Site parsing is ported from UAV-Downloader (Apache-2.0, https://github.com/Alos21750/UAV-Downloader);
 // see 我的 → 片源管理 → 开源许可.
 
@@ -12,39 +11,23 @@ extension DramaSource {
         return self != .hongguo && self != .huangguo
     }
     /// Hidden until enabled in 片源管理 (and optionally behind Face ID).
-    /// Telegram channel videos play in the long-video player but are not a 片源管理 site
-    /// (adult channels are gated per channel by `SourceGate.showAdultChannels`).
     var isAdult: Bool {
         if let p = pluginID { return PluginStore.snapshot(p)?.manifest.adult ?? true }
         if let k = cmsKey { return CMSStore.site(k)?.adult ?? true }
         if let u = tvboxUID { return TVBoxStore.isAdult(u) }
         if tvboxLiveUID != nil { return false }
-        return isLongVideo && self != .telegram
+        return isLongVideo
     }
     var isBuiltin: Bool { !isAdult }
     /// MissAV mirrors want the iPhone Safari UA; the verify sheet must use the same one for `cf_clearance`.
     /// After a Cloudflare pass this is the verify WebView's own `navigator.userAgent` (cf_clearance is bound to it).
-    var userAgent: String { SiteUA.learned(self) ?? (self == .missav ? MissAVProvider.userAgent : isTube ? TubeFmt.desktopUA : SiteHTTP.userAgent) }
-    /// Mainstream tube sites (desktop pages carry the HLS master).
-    var isTube: Bool { [.eporner, .xvideos, .xnxx, .pornhub, .youporn, .redtube, .hqporner].contains(self) }
+    var userAgent: String { SiteUA.learned(self) ?? SiteHTTP.userAgent }
     /// MissAV exposes resolutions of one stream (画质); the others expose alternative servers (播放源).
-    var streamSectionTitle: String { tvboxLiveUID != nil ? "线路" : self == .missav || tvboxUID != nil ? "画质" : "播放源" }
+    var streamSectionTitle: String { tvboxLiveUID != nil ? "线路" : tvboxUID != nil ? "画质" : "播放源" }
     var siteHost: String {
         switch self {
         case .hongguo: "hongguo"
         case .huangguo: "huangguo"
-        case .jable: "jable.tv"
-        case .missav: "missav.ai"
-        case .hanime1: "hanime1.me"
-        case .supjav: "supjav.com"
-        case .eporner: "eporner.com"
-        case .xvideos: "xvideos.com"
-        case .xnxx: "xnxx.com"
-        case .pornhub: "pornhub.com"
-        case .youporn: "youporn.com"
-        case .redtube: "redtube.com"
-        case .hqporner: "hqporner.com"
-        case .telegram: "t.me"
         default:
             if let p = pluginID { PluginStore.snapshot(p)?.manifest.httpDomains.first ?? p }
             else if let k = cmsKey { URL(string: CMSStore.site(k)?.api ?? "")?.host ?? k }
@@ -76,7 +59,6 @@ protocol SiteProvider: Sendable {
 
 enum Sites {
     static let builtinSites: [DramaSource] = []
-    /// Enabled video/shortdrama plugins + 采集站 (no built-in third-party sites).
     static var all: [DramaSource] { PluginStore.videoSources() + CMSStore.sources() }
     static func provider(_ s: DramaSource) -> SiteProvider? {
         if s.pluginID != nil { return JSVideoProvider(source: s) }
@@ -85,17 +67,6 @@ enum Sites {
         if let u = s.tvboxLiveUID { return TVBoxLiveProvider(source: s, uid: u) }
         let p: SiteProvider?
         switch s {
-        case .jable: p = JableProvider()
-        case .missav: p = MissAVProvider()
-        case .hanime1: p = Hanime1Provider()
-        case .supjav: p = SupJavProvider()
-        case .eporner: p = EpornerProvider()
-        case .xvideos, .xnxx: p = XVProvider(source: s)
-        case .pornhub: p = PornhubProvider()
-        case .youporn: p = YouPornProvider()
-        case .redtube: p = RedTubeProvider()
-        case .hqporner: p = HQPornerProvider()
-        case .telegram: p = TGVideoProvider()
         default: p = nil
         }
         return p

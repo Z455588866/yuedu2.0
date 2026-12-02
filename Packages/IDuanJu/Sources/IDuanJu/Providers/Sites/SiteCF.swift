@@ -1,7 +1,6 @@
 import Foundation
 import os
 
-// Cloudflare plumbing shared by every CloudflareGate source (Jable / MissAV / Hanime1 / SupJav):
 // challenge detection, "did the user really pass" verdict, WebKit → URLSession cookie sync,
 // the WebView's real User-Agent (cf_clearance is bound to it) and an in-app diagnostic log.
 
@@ -9,18 +8,6 @@ extension DramaSource {
     /// Every host this source may talk to (mirrors), used for cookie sync / clearing.
     var siteHosts: [String] {
         let mirrors: [String] = switch self {
-        case .jable: JableProvider.mirrors
-        case .missav: MissAVProvider.mirrors
-        case .hanime1: Hanime1Provider.mirrors
-        case .supjav: SupJavProvider.mirrors
-        case .eporner: EpornerProvider.mirrors
-        case .xvideos: XVProvider.xvMirrors
-        case .xnxx: XVProvider.xnMirrors
-        case .pornhub: PornhubProvider.mirrors
-        case .youporn: YouPornProvider.mirrors
-        case .redtube: RedTubeProvider.mirrors
-        case .hqporner: HQPornerProvider.mirrors
-        case .telegram: [TGClient.defaultBase]
         case .huangguo: [HuangguoClient.videoBase]
         default: []
         }
@@ -94,7 +81,7 @@ enum CFDetect {
 }
 
 enum CFCookies {
-    /// RFC 6265 domain match: cookie domain ".missav.ws" / "missav.ws" matches "missav.ws" and "www.missav.ws".
+    /// RFC 6265 domain match: a cookie domain matches itself and its subdomains.
     static func domain(_ cookieDomain: String, matches host: String) -> Bool {
         let d = cookieDomain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
         let h = host.lowercased()

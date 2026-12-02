@@ -6,7 +6,7 @@ import zlib
 /// - playlists are fetched with the embed's Referer/Origin and every URI is rewritten back to us;
 /// - TS segments disguised as images (fake PNG/JPEG header in front of the MPEG-TS) get the header stripped;
 /// - keys / init maps pass through unchanged.
-/// Port of UAV-Downloader `sites/supjav.py::_strip_fake_header` + its HLS fetch path (Apache-2.0).
+/// HLS fake-header stripping (ported from UAV-Downloader, Apache-2.0).
 /// Only listens on loopback; nothing is reachable from the LAN.
 ///
 /// Also the byte-budget pre-buffer for long-video sources: segments (`s.ts`) and MP4 ranges (`v.mp4`) are

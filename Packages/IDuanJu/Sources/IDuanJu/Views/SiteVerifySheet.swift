@@ -87,7 +87,6 @@ struct SiteVerifySheet: View {
         SiteLog.add("[\(src.label)] 验证页结束（\(force ? "手动完成" : "自动判定")）title=\(snap?.title ?? "-") · 同步 \(synced.count) 个 cookie · cf_clearance=\(hasClearance ? "有" : "无") · UA \(SiteLog.shortUA(src.userAgent))")
         CFSolver.shared.resetCooldown()
         await SiteHTTP.shared.clearPreferred()
-        if src == .missav { await MissAVSite.shared.reset() }
         status = "正在用 App 网络复核…"
         let ok = await Self.recheck(target)
         if ok || force {
@@ -140,7 +139,6 @@ extension CFCookies {
         for c in await store.allCookies() where isSiteCookie(c) { await store.deleteCookie(c) }
         for s in Sites.all + [.huangguo] { SiteUA.clear(s) }
         await SiteHTTP.shared.clearPreferred()
-        await MissAVSite.shared.reset()
         SiteLog.add("已清除站点 cookie 与 UA")
     }
 }
