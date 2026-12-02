@@ -44,7 +44,7 @@ struct PluginMusicPortalView: View {
                             .frame(width: 32, height: 32)
                     }
                     .buttonStyle(.plain)
-                    .clearGlassSurface(in: Circle())
+                    .pluginGlassCircle()
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -105,19 +105,17 @@ struct PluginMusicPortalView: View {
     private var subTabBar: some View {
         HStack(spacing: 4) {
             ForEach(SubTab.allCases, id: \.self) { tab in
-                Button { subTab = tab } label: {
+                Button { withAnimation { subTab = tab } } label: {
                     Text(localized(tab.rawValue))
                         .font(DSFont.subheadline.weight(subTab == tab ? .bold : .regular))
                         .foregroundStyle(subTab == tab ? DSColor.textPrimary : DSColor.textSecondary)
                         .padding(.horizontal, 12).padding(.vertical, 7)
                 }
                 .buttonStyle(.plain)
-                .background(
-                    Capsule().fill(subTab == tab ? DSColor.accent.opacity(0.18) : Color.clear)
-                )
+                .pluginIf(subTab == tab) { $0.pluginGlassCapsuleSelected() }
             }
         }
-        .clearGlassSurface(in: Capsule())
+        .pluginGlassCapsule()
     }
 
     @ViewBuilder
@@ -142,7 +140,7 @@ struct PluginMusicPortalView: View {
             .padding(.horizontal, 10).padding(.vertical, 7)
         }
         .buttonStyle(.plain)
-        .clearGlassSurface(in: Capsule())
+        .pluginGlassCapsule()
     }
 
     private var emptyState: some View {
@@ -157,7 +155,7 @@ struct PluginMusicPortalView: View {
                     .padding(.horizontal, 18).padding(.vertical, 9)
             }
             .buttonStyle(.plain)
-            .clearGlassSurface(in: Capsule())
+            .pluginGlassCapsuleSelected()
             Spacer()
         }
         .padding()
@@ -200,8 +198,10 @@ private struct DiscoverTab: View {
                                                 Text(pl.name).font(DSFont.caption).foregroundStyle(DSColor.textPrimary)
                                                     .lineLimit(1).frame(width: 120, alignment: .leading)
                                             }
+                                            .padding(6)
                                         }
                                         .buttonStyle(.plain)
+                                        .pluginGlassCard(14)
                                     }
                                 }
                                 .padding(.horizontal, 16)
@@ -226,8 +226,11 @@ private struct DiscoverTab: View {
                 Text(title).font(DSFont.headline).foregroundStyle(DSColor.textPrimary)
                 Spacer()
                 Button { PluginMusicEngine.shared.play(track: tracks[0], in: tracks) } label: {
-                    Image(systemName: "play.circle.fill").font(.system(size: 24)).foregroundStyle(DSColor.accent)
+                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(DSColor.accent)
+                        .frame(width: 34, height: 34)
                 }
+                .buttonStyle(.plain)
+                .pluginGlassCircle()
             }
             .padding(.horizontal, 16)
             ForEach(tracks.prefix(8)) { t in
@@ -274,8 +277,11 @@ private struct ChartsTab: View {
                                 Spacer()
                                 if let first = chart.tracks.first {
                                     Button { PluginMusicEngine.shared.play(track: first, in: chart.tracks) } label: {
-                                        Image(systemName: "play.circle.fill").font(.system(size: 22)).foregroundStyle(DSColor.accent)
+                                        Image(systemName: "play.fill").font(.system(size: 14, weight: .semibold)).foregroundStyle(DSColor.accent)
+                                            .frame(width: 30, height: 30)
                                     }
+                                    .buttonStyle(.plain)
+                                    .pluginGlassCircle()
                                 }
                             }
                             .padding(.horizontal, 16)
@@ -325,8 +331,10 @@ private struct ArchiveTab: View {
                                     Text(pl.subtitle).font(DSFont.caption2).foregroundStyle(DSColor.textSecondary).lineLimit(1)
                                 }
                             }
+                            .padding(7)
                         }
                         .buttonStyle(.plain)
+                        .pluginGlassCard(14)
                     }
                 }
                 .padding(16)
@@ -370,7 +378,7 @@ private struct LibraryTab: View {
                 }
             }
             .padding(10)
-            .clearGlassSurface(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .pluginGlassCard(12)
             .padding(.horizontal, 16)
 
             if loading { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
@@ -473,10 +481,12 @@ struct PluginMusicTrackRow: View {
                     Image(systemName: "waveform").font(.system(size: 13)).foregroundStyle(DSColor.accent)
                 }
             }
-            .padding(.vertical, 5)
+            .padding(.horizontal, 8).padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pluginIf(isCurrent) { $0.pluginGlassCapsuleSelected() }
+        .pluginIf(!isCurrent) { $0.pluginGlassCapsule() }
     }
 }
 
@@ -490,6 +500,7 @@ struct PluginMusicCover: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: radius).fill(DSColor.secondaryBackground)
+                .pluginGlassCard(radius)
             if !url.isEmpty, let u = URL(string: url) {
                 AsyncImage(url: u) { phase in
                     if case .success(let image) = phase { image.resizable().scaledToFill() }

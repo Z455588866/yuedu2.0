@@ -44,7 +44,7 @@ struct PluginDramaPortalView: View {
                         .foregroundStyle(DSColor.textPrimary).frame(width: 34, height: 34)
                 }
                 .buttonStyle(.plain)
-                .clearGlassSurface(in: Circle())
+                .pluginGlassCircle()
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
 
@@ -69,19 +69,19 @@ struct PluginDramaPortalView: View {
     // MARK: header pieces
 
     private var underlineTabs: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 6) {
             ForEach(Mode.allCases, id: \.self) { m in
-                Button { mode = m } label: {
-                    VStack(spacing: 5) {
-                        Text(localized(m.rawValue))
-                            .font(DSFont.subheadline.weight(mode == m ? .bold : .regular))
-                            .foregroundStyle(mode == m ? DSColor.textPrimary : DSColor.textSecondary)
-                        Capsule().fill(mode == m ? DSColor.accent : Color.clear).frame(height: 2)
-                    }
+                Button { withAnimation { mode = m } } label: {
+                    Text(localized(m.rawValue))
+                        .font(DSFont.subheadline.weight(mode == m ? .bold : .regular))
+                        .foregroundStyle(mode == m ? DSColor.textPrimary : DSColor.textSecondary)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
                 }
                 .buttonStyle(.plain)
+                .pluginIf(mode == m) { $0.pluginGlassCapsuleSelected() }
             }
         }
+        .pluginGlassCapsule()
     }
 
     @ViewBuilder
@@ -101,7 +101,7 @@ struct PluginDramaPortalView: View {
             .foregroundStyle(DSColor.textSecondary).padding(.horizontal, 10).frame(height: 30)
         }
         .buttonStyle(.plain)
-        .clearGlassSurface(in: Capsule())
+        .pluginGlassCapsule()
     }
 
     private var categoryChips: some View {
@@ -112,19 +112,18 @@ struct PluginDramaPortalView: View {
                     LazyHStack(spacing: 8) {
                         ForEach(list) { cat in
                             Button {
-                                selectedCategoryID = cat.id
+                                withAnimation { selectedCategoryID = cat.id }
                             } label: {
                                 HStack(spacing: 4) {
                                     if cat.isRank { Image(systemName: "chart.bar.fill").font(.caption2) }
                                     Text(cat.name).font(DSFont.caption)
                                 }
-                                .foregroundStyle(selectedCategoryID == cat.id ? AnyShapeStyle(DSColor.textOnAccent) : AnyShapeStyle(DSColor.textPrimary))
+                                .foregroundStyle(selectedCategoryID == cat.id ? AnyShapeStyle(DSColor.textPrimary) : AnyShapeStyle(DSColor.textSecondary))
                                 .padding(.horizontal, 12).padding(.vertical, 7)
                             }
                             .buttonStyle(.plain)
-                            .background(
-                                Capsule().fill(selectedCategoryID == cat.id ? DSColor.accent : DSColor.secondaryBackground)
-                            )
+                            .pluginIf(selectedCategoryID == cat.id) { $0.pluginGlassCapsuleSelected() }
+                            .pluginIf(selectedCategoryID != cat.id) { $0.pluginGlassCapsule() }
                         }
                     }
                     .padding(.horizontal, 16)
@@ -153,7 +152,7 @@ struct PluginDramaPortalView: View {
                 }
                 .padding(.horizontal, 16)
 
-                LazyVStack(spacing: 0) {
+                LazyVStack(spacing: 8) {
                     ForEach(Array(items.dropFirst(topCount).enumerated()), id: \.element.id) { offset, media in
                         NavigationLink(value: PluginDramaMediaRoute(id: media.id)) {
                             HStack(spacing: 12) {
@@ -174,10 +173,11 @@ struct PluginDramaPortalView: View {
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.caption).foregroundStyle(DSColor.textTertiary)
                             }
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 10).padding(.vertical, 10)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .pluginGlassCard(12)
                         .task { if offset + topCount == items.count - 1 { await loadMore() } }
                     }
                 }
@@ -200,7 +200,7 @@ struct PluginDramaPortalView: View {
                     .padding(.horizontal, 18).padding(.vertical, 9)
             }
             .buttonStyle(.plain)
-            .clearGlassSurface(in: Capsule())
+            .pluginGlassCapsuleSelected()
             Spacer()
         }
         .padding()
@@ -292,7 +292,7 @@ private struct PluginDramaSearchView: View {
                 TextField(localized("搜索剧名"), text: $query).font(DSFont.subheadline)
                     .onSubmit { Task { await search() } }
             }
-            .padding(10).clearGlassSurface(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(10).pluginGlassCard(12)
             .padding(.horizontal, 16)
             if loading { ProgressView().frame(maxWidth: .infinity).padding(.top, 40) }
             else if results.isEmpty { ContentUnavailableView.search(text: query) }
