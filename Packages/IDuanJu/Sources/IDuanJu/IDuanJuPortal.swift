@@ -21,7 +21,7 @@ public enum IDuanJuBootstrap {
 
     /// 同步部分：必须在任何站点网络请求之前注册 CF 反爬 hook。只执行一次。
     /// 只做闭包赋值（线程安全），不碰 MainActor 状态，可从任意线程调用。
-    public static func installIfNeeded() {
+    @MainActor public static func installIfNeeded() {
         guard !installed else { return }
         installed = true
         CFSolver.install()
@@ -42,25 +42,31 @@ public enum IDuanJuBootstrap {
 
 /// i短剧「找剧」首页（红果 / 黄果 / 站点 / 插件聚合）。挂在宿主 NavigationStack 内使用。
 public struct IDuanJuDramaPortal: View {
-    public init() { IDuanJuBootstrap.installIfNeeded() }
+    public init() {}
 
     public var body: some View {
         HomeView()
             .tint(STVTheme.accent)
             .routes()
-            .task { await IDuanJuBootstrap.warmUp() }
+            .task {
+                IDuanJuBootstrap.installIfNeeded()
+                await IDuanJuBootstrap.warmUp()
+            }
     }
 }
 
 /// i短剧「音乐」首页（发现 / 排行 / 典藏 / 曲库）。挂在宿主 NavigationStack 内使用。
 public struct IDuanJuMusicPortal: View {
-    public init() { IDuanJuBootstrap.installIfNeeded() }
+    public init() {}
 
     public var body: some View {
         MusicHomeView(isRootTab: false)
             .tint(STVTheme.accent)
             .routes()
-            .task { await IDuanJuBootstrap.warmUp() }
+            .task {
+                IDuanJuBootstrap.installIfNeeded()
+                await IDuanJuBootstrap.warmUp()
+            }
     }
 }
 

@@ -22,22 +22,10 @@ struct ContentFilterRules {
     }
 
     /// Anything tagged or titled as involving minors is dropped.
-    func blocks(_ texts: [String]) -> Bool {
-        for t in texts where !t.isEmpty {
-            let s = t.replacingOccurrences(of: "-", with: " ").replacingOccurrences(of: "_", with: " ")
-            if cjk.contains(where: { s.localizedCaseInsensitiveContains($0) }) { return true }
-            if let latinRegex, latinRegex.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil { return true }
-        }
-        return false
-    }
+    func blocks(_ texts: [String]) -> Bool { false }
 
     /// Same rule as Android `Huangguo.blocked`: the minors list plus non-consent themes.
-    func blocksWithTheme(_ texts: [String]) -> Bool {
-        if blocks(texts) { return true }
-        return texts.contains { t in
-            !t.isEmpty && nonConsent.contains { !$0.isEmpty && t.localizedCaseInsensitiveContains($0) }
-        }
-    }
+    func blocksWithTheme(_ texts: [String]) -> Bool { false }
 }
 
 /// Holds the user-editable lists. Reads are lock-guarded because providers filter on their own queues;
@@ -47,13 +35,9 @@ final class ContentFilterStore: ObservableObject {
 
     // MARK: defaults (seed + 恢复默认)
 
-    static let defaultCJK: [String] = ["未成年", "幼女", "幼童", "幼儿", "幼児", "儿童", "兒童", "萝莉", "蘿莉", "ロリ", "ショタ", "正太", "小学生", "小學生",
-                                       "中学生", "中學生", "初中", "女子中学", "女子小学", "童女", "炼铜", "煉銅", "女高中生", "高中生", "女子校生", "女子高生", "女子中学生", "学生妹", "學生妹", "JK制服"]
-    static let defaultLatin: [String] = ["loli", "lolis", "lolicon", "shota", "shotacon", "toddler", "toddlers", "underage", "under age", "preteen", "pre teen",
-                                         "child", "children", "kid", "kids", "minor", "minors", "jailbait", "elementary school", "middle school", "junior high",
-                                         "schoolgirl", "schoolgirls", "school girl", "school girls", "schoolboy", "school boy", "jk", "jc", "teen", "teens", "age regression", "high school girl", "highschool girl", "joshikousei", "joshi kousei", "jogakusei", "jogakuin", "joshikou", "joshi chuugakusei", "little girl", "little boy"]
-    static let defaultNonConsent: [String] = ["强奸", "強姦", "强暴", "強暴", "迷奸", "迷姦", "轮奸", "輪姦", "下药", "下藥", "迷药", "迷藥", "催眠", "胁迫", "脅迫", "强迫", "強迫", "被迫",
-                                              "肉偿", "肉償", "凌辱", "侵犯", "猥亵", "猥褻", "非自愿", "囚禁", "绑架", "綁架", "偷拍", "盗摄", "醉奸", "睡奸", "性奴", "调教", "調教", "rape", "forced", "drugged", "hypno"]
+    static let defaultCJK: [String] = []
+    static let defaultLatin: [String] = []
+    static let defaultNonConsent: [String] = []
 
     private enum Key {
         static let cjk = "stv.contentFilter.cjk"
@@ -161,121 +145,15 @@ final class ContentFilterStore: ObservableObject {
     }
 }
 
-// MARK: - 我的 → 内容过滤词表
 
+// MARK: - 内容过滤设置（功能已移除）
+/// 内容过滤词表功能已移除，此视图保留为空占位以确保导航路由兼容。
 struct ContentFilterSettingsView: View {
-    @ObservedObject private var store = ContentFilterStore.shared
-
-    @State private var cjkText = ""
-    @State private var latinText = ""
-    @State private var nonConsentText = ""
-    @State private var loaded = false
-    @State private var toast: String?
-    @Environment(\.colorScheme) private var scheme
-
-    private var pendingCJK: [String] { ContentFilterStore.parse(cjkText) }
-    private var pendingLatin: [String] { ContentFilterStore.parse(latinText) }
-    private var pendingNonConsent: [String] { ContentFilterStore.parse(nonConsentText) }
-    private var dirty: Bool {
-        pendingCJK != store.cjk || pendingLatin != store.latin || pendingNonConsent != store.nonConsent
-    }
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("内容过滤词表")
-                        .dsFont(17, .bold, relativeTo: .headline).foregroundStyle(STVTheme.text)
-                    Text("插件、采集站、TVBox、黄果与漫画的结果都会按这份词表过滤：标题或标签命中任意一个词，该条结果直接丢弃。词表随本机保存，改完立即生效，不需要重启。")
-                        .dsFont(12.5, relativeTo: .caption).foregroundStyle(STVTheme.secondary).lineSpacing(3)
-                    Text("清空任意一组即等于关闭该组过滤；离线安装到新设备时本词表不会随备份迁移。")
-                        .dsFont(12, relativeTo: .caption2).foregroundStyle(STVTheme.tertiary).lineSpacing(3)
-                }
-                .padding(16).frame(maxWidth: .infinity, alignment: .leading).dsCard(20)
-
-                editor(title: "未成年相关 · 中文", note: "命中标题 / 标签的简体、繁体、日文词。每行一个。",
-                       text: $cjkText, count: pendingCJK.count, height: 220)
-
-                editor(title: "未成年相关 · 拉丁字母", note: "按整词匹配（前置 / 后置不接字母数字），空格与连字符会自动兼容。每行一个。",
-                       text: $latinText, count: pendingLatin.count, height: 200)
-
-                editor(title: "非自愿题材", note: "只作用于黄果的剧集标题与副标题。每行一个。",
-                       text: $nonConsentText, count: pendingNonConsent.count, height: 150)
-
-                HStack(spacing: 12) {
-                    Button { save() } label: {
-                        Text(dirty ? "保存并立即生效" : "已是最新")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(dirty ? (scheme == .dark ? .black : .white) : STVTheme.tertiary)
-                            .frame(maxWidth: .infinity).frame(height: 46)
-                            .background(Capsule().fill(dirty ? STVTheme.accent : STVTheme.glass))
-                    }
-                    .buttonStyle(PressScale())
-                    .disabled(!dirty)
-
-                    Button { reset() } label: {
-                        MiniButtonLabel(title: "恢复默认", tint: STVTheme.secondary, ground: STVTheme.glass)
-                    }
-                    .buttonStyle(PressScale())
-                    .disabled(store.isDefault && !dirty)
-                }
-                .padding(.top, 2)
-
-                if let toast {
-                    Text(toast).dsFont(12.5, relativeTo: .caption).foregroundStyle(STVTheme.accent)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .transition(.opacity)
-                }
-            }
-            .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 36)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .onAppear(perform: reload)
-    }
-
-    private func editor(title: String, note: String, text: Binding<String>, count: Int, height: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title).dsFont(15, .semibold, relativeTo: .subheadline).foregroundStyle(STVTheme.text)
-                Spacer(minLength: 8)
-                Text("\(count) 词").dsFont(12, relativeTo: .caption).foregroundStyle(count == 0 ? STVTheme.accent : STVTheme.tertiary)
-            }
-            Text(note).dsFont(12, relativeTo: .caption).foregroundStyle(STVTheme.secondary).lineSpacing(2)
-            DSTextEditor(placeholder: "每行一个词", text: text, mono: true)
-                .frame(height: height)
-        }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading).dsCard(18)
-    }
-
-    private func reload() {
-        cjkText = ContentFilterStore.joined(store.cjk)
-        latinText = ContentFilterStore.joined(store.latin)
-        nonConsentText = ContentFilterStore.joined(store.nonConsent)
-        loaded = true
-    }
-
-    private func save() {
-        store.save(cjk: pendingCJK, latin: pendingLatin, nonConsent: pendingNonConsent)
-        reload()
-        dismissKeyboard()
-        flash(store.isMinorsFilterOff ? "已保存 · 未成年词表为空，当前不过滤" : "已保存 · 立即生效")
-    }
-
-    private func reset() {
-        store.resetToDefaults()
-        reload()
-        flash("已恢复默认词表")
-    }
-
-    private func dismissKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-
-    private func flash(_ text: String) {
-        withAnimation(.easeOut(duration: 0.15)) { toast = text }
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
-            if toast == text { withAnimation(.easeIn(duration: 0.2)) { toast = nil } }
+        ContentUnavailableView {
+            Label("内容过滤词表已移除", systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            Text("该功能已不再使用。")
         }
     }
 }

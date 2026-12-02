@@ -84,7 +84,7 @@ struct SourcesView: View {
                                     subtitle: "你标记为成人的 Telegram 频道；开启后才出现在「频道」")
                             .accessibilityIdentifier("sources.adultChannels")
                         DSToggleRow("成人漫画源", isOn: Binding(get: { gate.adultManga }, set: { gate.setAdultManga($0) }), icon: "book.closed",
-                                    subtitle: "控制你自行安装的成人漫画插件；插件结果一律过滤未成年人相关标签")
+                                    subtitle: "控制你自行安装的漫画插件")
                     }
                     playback
                     danmakuPreferences

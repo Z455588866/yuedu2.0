@@ -63,11 +63,6 @@ struct PluginManagerView: View {
 
             Section {
                 NavigationLink {
-                    ContentFilterSettingsView()
-                } label: {
-                    Label(localized("内容过滤词表"), systemImage: "hand.raised.fingers.spread")
-                }
-                NavigationLink {
                     CMSCollectionView()
                 } label: {
                     Label(localized("采集站管理"), systemImage: "server.rack")

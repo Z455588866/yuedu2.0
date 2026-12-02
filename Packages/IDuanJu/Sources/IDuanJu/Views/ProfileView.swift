@@ -330,7 +330,6 @@ private struct ProfileLinks: View {
             DSSection(separatorInset: 58) {
                 DSLinkRow("片源管理", route: Route.sources, icon: "square.stack.3d.down.right", value: counts.plugins ?? "插件驱动")
                 DSLinkRow("插件", route: Route.plugins, icon: "puzzlepiece.extension", value: counts.plugins)
-                DSLinkRow("内容过滤词表", route: Route.contentFilter, icon: "line.3.horizontal.decrease.circle", value: ContentFilterStore.shared.isDefault ? nil : "已自定义")
                 DSLinkRow("开源许可", route: Route.licenses, icon: "doc.text")
             }
         }
