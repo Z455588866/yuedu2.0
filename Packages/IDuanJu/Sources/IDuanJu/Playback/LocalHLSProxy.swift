@@ -22,8 +22,6 @@ final class LocalHLSProxy: @unchecked Sendable {
         var prefetcher: Prefetcher?
         /// MP4: total length once known.
         var length: Int?
-        /// TDLib video streamed while it downloads (`/tg/<file id>`).
-        var td: TDStreamSession?
         /// 红果 CENC MP4: content key, and the per-range decryptor once the header is read (`prepareCENC`).
         var cencKey: String?
         var cenc: CENCDecryptor.RangePlan?
@@ -140,28 +138,10 @@ final class LocalHLSProxy: @unchecked Sendable {
         throw CENCDecryptor.Failure.malformed("缺少 moov")
     }
 
-    /// Proxy URL for a TDLib video: `http://127.0.0.1:<port>/tg/<file id>`, served to AVPlayer as a plain
-    /// progressive file. Range requests download only the requested window through TDLib (any offset, so
-    /// `moov` at the end works); `budget` bytes are read ahead.
-    func tdURL(_ ref: TDFileRef, budget: Int, source: TDFileStreamSource, chunk: Int = 1_048_576) -> String? {
-        guard let port = start() else { return nil }
-        let session = TDStreamSession(ref: ref, source: source, chunk: chunk, readAhead: budget > 0 ? budget : 16 * 1_048_576)
-        lock.lock()
-        let old = routes["tg-\(ref.id)"]?.td
-        routes["tg-\(ref.id)"] = Route(headers: [:], strip: false, prefetcher: nil, td: session)
-        lock.unlock()
-        if let old { Task { await old.cancel() } }
-        // `.mp4` extension: AVFoundation picks the container from the URL/Content-Type; extensionless URLs
-        // are a classic "Cannot Open" (-11829) on device.
-        return "http://127.0.0.1:\(port)/tg/\(ref.id).mp4"
-    }
-
     #if DEBUG
     /// Fault injection for reproducing on-device failures in the simulator (`STV_PROXY_FAULT=probe|chunk`).
     static var fault: String? = ProcessInfo.processInfo.environment["STV_PROXY_FAULT"]
     #endif
-
-    func tdSession(_ token: String) -> TDStreamSession? { route(token)?.td }
 
     private func register(_ upstream: String, headers: [String: String], strip: Bool, budget: Int, kind: String,strongToken:Bool=false, lan: Bool? = nil) -> String? {
         guard let port = start() else { return nil }
@@ -183,7 +163,6 @@ final class LocalHLSProxy: @unchecked Sendable {
             r.prefetcher?.stop()
             r.guardedNet?.cancel()
             if r.prefetcher != nil { PrefetchStore.shared.remove(k) }
-            if let td = r.td { Task { await td.cancel() } }
         }
         return "http://127.0.0.1:\(port)/\(token)/\(kind)?u=\(Self.b64(upstream))"
     }
@@ -221,13 +200,7 @@ final class LocalHLSProxy: @unchecked Sendable {
         guard let u = URL(string: url), u.host == "127.0.0.1" else { return nil }
         let segs = u.path.split(separator: "/")
         guard segs.count == 2 else { return nil }
-        return segs[0] == "tg" ? "tg-\(tdFileId(segs[1]))" : String(segs[0])
-    }
-
-    /// `/tg/<id>` or `/tg/<id>.mp4` → `<id>`.
-    static func tdFileId<S: StringProtocol>(_ seg: S) -> String {
-        let s = String(seg)
-        return s.hasSuffix(".mp4") ? String(s.dropLast(4)) : s
+        return String(segs[0])
     }
 
     /// Turn on byte pre-buffering for an already issued token (SupJav resolves through the proxy itself).
@@ -263,7 +236,6 @@ final class LocalHLSProxy: @unchecked Sendable {
         r?.prefetcher?.stop()
         r?.guardedNet?.cancel()
         if r?.prefetcher != nil { PrefetchStore.shared.remove(token) }
-        if let td = r?.td { Task { await td.cancel() } }
     }
 
     private func start() -> UInt16? {
@@ -336,10 +308,6 @@ final class LocalHLSProxy: @unchecked Sendable {
         #endif
         let comps = target.split(separator: "?", maxSplits: 1).map(String.init)
         let segs = comps[0].split(separator: "/").map(String.init)
-        if segs.count == 2, segs[0] == "tg" {
-            guard let td = route("tg-\(Self.tdFileId(segs[1]))")?.td else { return reply(c, 404, "text/plain", Data()) }
-            return await serveTD(c, td, range: rangeHeader, head: parts[0] == "HEAD")
-        }
         if segs.count == 2, segs[1] == "k.key" {
             guard let key = route(segs[0])?.hlsKey else { return reply(c, 404, "text/plain", Data()) }
             return reply(c, 200, "application/octet-stream", key)
@@ -570,38 +538,6 @@ final class LocalHLSProxy: @unchecked Sendable {
             }
         }
         throw last
-    }
-
-    // MARK: TDLib (Range → TDLib download window → readFilePart)
-
-    private func serveTD(_ c: NWConnection, _ td: TDStreamSession, range: String?, head: Bool) async {
-        let total: Int
-        do { total = try await td.totalLength() } catch { return reply(c, 502, "text/plain", Data(error.localizedDescription.utf8)) }
-        guard let want = range == nil ? 0...(total - 1) : Self.parseRange(range, length: total) else {
-            var out = Data("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */\(total)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
-            return c.send(content: out, completion: .contentProcessed { _ in c.cancel() })
-        }
-        let partial = range != nil
-        var out = "HTTP/1.1 \(partial ? "206 Partial Content" : "200 OK")\r\nContent-Type: \(td.mime)\r\nAccept-Ranges: bytes\r\n"
-        out += "Content-Length: \(want.count)\r\n"
-        if partial { out += "Content-Range: bytes \(want.lowerBound)-\(want.upperBound)/\(total)\r\n" }
-        out += "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
-        guard await send(c, Data(out.utf8)), !head else { return c.cancel() }
-        // AVPlayer hangs up on seek: stop waiting for the old offset so the download moves to the new one.
-        let body = Task {
-            var pos = want.lowerBound
-            while pos <= want.upperBound, !Task.isCancelled {
-                let n = min(td.chunk - pos % td.chunk, want.upperBound - pos + 1)   // chunk-aligned pieces
-                let d = try await td.read(pos, n)
-                guard !d.isEmpty, await self.send(c, d) else { break }
-                pos += d.count
-            }
-        }
-        c.receive(minimumIncompleteLength: 1, maximumLength: 4096) { _, _, done, err in
-            if done || err != nil { body.cancel() }
-        }
-        _ = await body.result
-        c.cancel()
     }
 
     private func fetchRange(_ url: URL, _ rg: ClosedRange<Int>, _ headers: [String: String],guardedRoute:Route?=nil) async throws -> Data {

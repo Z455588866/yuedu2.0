@@ -2,41 +2,23 @@ import Combine
 import SwiftUI
 
 enum HomeTab: Hashable {
-    case hongguo(HGRankGenre)
-    case actorRank
-    case huangguo(HuangguoSub)
-    /// Opt-in long-video site (片源管理), listed after the built-in tabs.
+    /// 只剩用户自己导入的片源（插件 / 采集站 / TVBox）；不再有任何内置影视站点。
     case site(DramaSource)
     var label: String {
         switch self {
-        case .actorRank: "剧星榜"
-        case .hongguo(let g): g == .all ? "红果榜单" : g.label
-        case .huangguo(let s): "黄果" + s.label
         case .site(let s): s.label
         }
     }
     /// Label inside a source page's secondary chips.
-    var subLabel: String {
-        switch self {
-        case .hongguo(.all): "全部榜单"
-        case .hongguo(.ai): "红果 AI剧"
-        case .huangguo(.ai): "黄果 AI 站"
-        case .huangguo(let s): s.label
-        default: label
-        }
-    }
+    var subLabel: String { label }
 }
 
 /// Top-level home pages (横滑翻页 + 顶部分类条): one page per source; each source's own boards
-/// (红果榜单 / 真人剧 / …) are secondary chips inside its page. Adult sites only appear once enabled in
-/// 片源管理 (and unlocked with Face ID when the lock is on) — `SourceGate.visibleSites`.
+/// are secondary chips inside its page. 只包含用户自己导入的源 — 没有任何内置影视站点。
 enum HomeSource: Hashable, Identifiable {
-    case hongguo, huangguo, ai
     case site(DramaSource)
     /// Shown when no video/shortdrama plugins or CMS sites are installed yet.
     case discoverEmpty
-    /// 功能频道（已移除）。
-    case channels
     /// 漫画 (MangaHomeView).
     case manga
     /// 小说 (NovelHomeView: local TXT / EPUB bookshelf).
@@ -44,12 +26,8 @@ enum HomeSource: Hashable, Identifiable {
     /// Stable unique identity (never collides even when a plugin shares a display name with a built-in source).
     var key: String {
         switch self {
-        case .hongguo: "builtin:hongguo"
-        case .huangguo: "builtin:huangguo"
-        case .ai: "builtin:ai"
         case .site(let s): "site:" + s.rawValue
         case .discoverEmpty: "builtin:discover-empty"
-        case .channels: "builtin:channels"
         case .manga: "builtin:manga"
         case .novel: "builtin:novel"
         }
@@ -57,12 +35,8 @@ enum HomeSource: Hashable, Identifiable {
     var id: String { key }
     var rawLabel: String {
         switch self {
-        case .hongguo: "红果"
-        case .huangguo: "黄果"
-        case .ai: "AI剧"
         case .site(let s): s.label
         case .discoverEmpty: "发现"
-        case .channels: "频道"
         case .manga: "漫画"
         case .novel: "小说"
         }
@@ -72,11 +46,8 @@ enum HomeSource: Hashable, Identifiable {
     }
     @MainActor var subs: [HomeTab] {
         switch self {
-        case .hongguo: [.hongguo(.all), .hongguo(.human), .hongguo(.comic), .actorRank]
-        case .huangguo: [.huangguo(.video), .huangguo(.legacy)]
-        case .ai: SourceGate.shared.showHuangguo ? [.hongguo(.ai), .huangguo(.ai)] : [.hongguo(.ai)]
         case .site(let s): [.site(s)]
-        case .discoverEmpty, .channels, .manga, .novel: []
+        case .discoverEmpty, .manga, .novel: []
         }
     }
     var isImported: Bool {
@@ -85,8 +56,7 @@ enum HomeSource: Hashable, Identifiable {
     }
     var categoryTag: String {
         switch self {
-        case .hongguo, .huangguo, .ai: return "内置"
-        case .discoverEmpty, .channels, .manga, .novel: return "功能"
+        case .discoverEmpty, .manga, .novel: return "功能"
         case .site(let s):
             if s.pluginID != nil { return "插件" }
             if s.cmsKey != nil { return "采集站" }
@@ -404,12 +374,8 @@ struct HomeView: View {
     init() {
         let e = ProcessInfo.processInfo.environment["STV_HOME_TAB"] ?? ""
         var src = HomeSource.all.first ?? .discoverEmpty, sub: [HomeSource: HomeTab] = [:]
-        if e == "actorRank" { src = .hongguo; sub[.hongguo] = .actorRank }
         #if DEBUG
         if let s = DramaSource(rawValue: e), s.isLongVideo { src = .site(s) }
-        if e == "huangguo" { src = .huangguo }
-        if e == "ai" { src = .ai }
-        if e == "channels" { src = .channels }
         if e == "manga" { src = .manga }
         if e == "novel" { src = .novel }
         #endif
@@ -427,13 +393,13 @@ struct HomeView: View {
 
     private func pageCell(_ s: HomeSource) -> some View {
         let firstMediaSource = sources.first {
-            switch $0 { case .hongguo, .huangguo, .ai, .site: return true; default: return false }
+            switch $0 { case .site: return true; default: return false }
         }
         return HomePageSlot(
             source: s,
             mounted: shouldMount(s),
             isPrimary: s == firstMediaSource,
-            tab: Binding(get: { subs[s] ?? s.subs.first ?? .hongguo(.all) }, set: { subs[s] = $0 })
+            tab: Binding(get: { subs[s] ?? s.subs.first ?? .site(.legado) }, set: { subs[s] = $0 })
         )
         .environment(\.homeHeader, HomeHeader(active: true, pageVisible: rootTabActive && s == source, rest: rest, pagerTop: safeSpan?.top ?? 0, tabBar: bottomInset - indicator, onScrolled: { v in
             guard s == source else { return }
@@ -626,7 +592,7 @@ struct HomeView: View {
     private var activeSearchSource: DramaSource {
         switch source {
         case .site(let site): return site
-        default: return SourceGate.shared.searchSources.first ?? .hongguo
+        default: return SourceGate.shared.searchSources.first ?? .legado
         }
     }
 
@@ -744,18 +710,6 @@ struct HomeView: View {
             },
             onSelectFolder: { f, members in
                 DS.tick()
-                if !gate.isFolderUnlocked(f) {
-                    Task {
-                        if await gate.unlockFolder(f.id) {
-                            refreshSources()
-                            let targetKey = f.lastActiveKey
-                            if let m = members.first(where: { $0.key == targetKey }) ?? members.first {
-                                source = m
-                            }
-                        }
-                    }
-                    return
-                }
                 if members.contains(source) {
                     editingFolder = f
                 } else {
@@ -855,16 +809,6 @@ struct HomeView: View {
         }
 
         Button {
-            var copy = folder
-            copy.locked.toggle()
-            gate.updateFolder(copy)
-            refreshSources()
-            homeToast = copy.locked ? "已为「\(folder.name)」开启隐私锁" : "已关闭「\(folder.name)」隐私锁"
-        } label: {
-            Label(folder.locked ? "关闭隐私锁" : "开启 Face ID 隐私锁", systemImage: folder.locked ? "lock.open" : "lock")
-        }
-
-        Button {
             gate.pinTopBarToken("folder:" + folder.id, allVisibleTokens: topEntries.map(\.token))
             refreshSources()
             homeToast = "已置顶「\(folder.name)」文件夹"
@@ -938,12 +882,6 @@ struct HomeView: View {
         Divider()
 
         switch item {
-        case .channels:
-            Button(role: .destructive) {
-                gate.setShowChannelsTab(false)
-                refreshSources()
-                homeToast = "已关闭「频道」入口（可在频道管理重开）"
-            } label: { Label("关闭「频道」模块入口", systemImage: "pause.circle") }
         case .manga:
             Button(role: .destructive) {
                 gate.setShowMangaTab(false)
@@ -1040,7 +978,7 @@ struct HomeView: View {
 
     private func channelBucket(for item: HomeSource) -> HomeChannelBucket {
         switch item {
-        case .hongguo, .huangguo, .ai, .discoverEmpty, .channels, .manga, .novel:
+        case .discoverEmpty, .manga, .novel:
             return .builtin
         case .site(let s):
             if let pid = s.pluginID, let p = pluginStore.plugin(pid) {
@@ -1121,7 +1059,7 @@ struct HomeView: View {
         let autoExpand = !q.isEmpty || channelFilter != "全部"
         let anyCollapsed = activeBuckets.contains { !expandedChannelBuckets.contains($0.rawValue) }
         let enabledFeatureCount = [
-            gate.showChannelsTab, gate.showMangaTab, gate.showNovelTab,
+            gate.showMangaTab, gate.showNovelTab,
             gate.showMusicTab, gate.showTVBoxTab, gate.enableCMS,
         ].filter { $0 }.count
         let multiSubBuiltins = visibleItems.filter { $0.subs.count > 1 && matches($0) }
@@ -1528,7 +1466,6 @@ struct HomeView: View {
                             if featuresBucketExpanded {
                                 Hairline().padding(.leading, 13)
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
-                                    homeFeatureChip("频道", on: gate.showChannelsTab) { gate.setShowChannelsTab(!gate.showChannelsTab) }
                                     homeFeatureChip("漫画", on: gate.showMangaTab) { gate.setShowMangaTab(!gate.showMangaTab) }
                                     homeFeatureChip("底部小说", on: gate.showNovelTab) { gate.setShowNovelTab(!gate.showNovelTab) }
                                     homeFeatureChip("底部音乐", on: gate.showMusicTab) { gate.setShowMusicTab(!gate.showMusicTab) }
@@ -1997,8 +1934,6 @@ private struct HomePage: View {
     var body: some View {
         switch source {
         case .discoverEmpty: HomePluginsEmptyPage()
-        case .channels:
-            ContentUnavailableView { Label("频道功能已移除", systemImage: "paperplane") }
         case .manga: MangaHomeView(embedded: true)
         case .novel: NovelHomeView(embedded: true)
         default: HomeFeedPage(source: source, isPrimary: isPrimary, tab: $tab)
@@ -2043,8 +1978,6 @@ private struct HomeFeedPage: View {
     let source: HomeSource
     let isPrimary: Bool
     @Binding var tab: HomeTab
-    @State private var legacyChannels: [HuangguoChannel] = []
-    @State private var legacyError: Error?
     @Environment(\.layoutMetrics) private var layout
     private var gutter: CGFloat { layout.pagePadding }
     /// DEBUG `STV_HOME_SCROLL=bottom` opens the feed scrolled to the end (simulator screenshots).
@@ -2074,15 +2007,10 @@ private struct HomeFeedPage: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if source.subs.count > 1 { subChips } else if case .site = source { boardChips(boards) }
-                if tab == .actorRank {
-                    ActorRankList().padding(.vertical, 16)
-                } else {
-                    // Lazy: boards below the fold are neither built nor requested until they are scrolled to.
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if let first = boards.first { HomeHeroSection(feed: BoardCache.shared.feed(first), board: first).id(first.id) }
-                        if source == .hongguo { HomeContinueSection() }
-                        sections(boards)
-                    }
+                // Lazy: boards below the fold are neither built nor requested until they are scrolled to.
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let first = boards.first { HomeHeroSection(feed: BoardCache.shared.feed(first), board: first).id(first.id) }
+                    sections(boards)
                 }
             }
             .padding(.bottom, 24)
@@ -2093,9 +2021,8 @@ private struct HomeFeedPage: View {
         .accessibilityIdentifier("home.page.\(source.label)")
         .homePageInset()
         .refreshable {
-            if tab == .actorRank { await ActorRankStore.shared.reload() } else { boards.forEach { BoardCache.shared.feed($0).load(force: true) } }
+            boards.forEach { BoardCache.shared.feed($0).load(force: true) }
         }
-        .task(id: tab) { if case .huangguo(.legacy) = tab, legacyChannels.isEmpty { await loadLegacy() } }
     }
 
     /// ui-redesign 10: secondary boards are the same segmented control as 找剧.
@@ -2126,32 +2053,18 @@ private struct HomeFeedPage: View {
 
     private var boards: [BoardSpec] {
         switch tab {
-        case .hongguo(let g): g.subs.map { BoardSpec(kind: .hongguo(g, $0)) }
-        case .huangguo(.ai): HuangguoClient.aiChannels.map { BoardSpec(kind: .huangguo($0)) }
-        case .huangguo(.video): HuangguoClient.videoChannels.map { BoardSpec(kind: .huangguo($0)) }
-        case .huangguo(.legacy): legacyChannels.map { BoardSpec(kind: .huangguo($0)) }
         case .site(let s): (Sites.provider(s)?.categories ?? []).map { BoardSpec(kind: .site(s, $0)) }
-        case .actorRank: []
         }
     }
 
     @ViewBuilder private func sections(_ boards: [BoardSpec]) -> some View {
-        if case .huangguo(.legacy) = tab, legacyChannels.isEmpty {
-            if let legacyError { ErrorStateView(error: legacyError) { Task { await loadLegacy() } } }
-            else { HomeCardsSkeleton(landscape: false).padding(.horizontal, gutter).padding(.top, 24) }
-        } else {
-            let landscape: Bool = { if case .site(let s) = tab { return s.isLongVideo } else { return false } }()
-            ForEach(Array(boards.enumerated()), id: \.element.id) { n, b in
-                HomeBoardSection(feed: BoardCache.shared.feed(b), board: b, skip: n == 0 ? HomeHeroSection.count : 0, landscape: landscape) {
-                    boards.forEach { BoardCache.shared.feed($0).load(force: true) }
-                }
-                .padding(.top, 24)
+        let landscape: Bool = { if case .site(let s) = tab { return s.isLongVideo } else { return false } }()
+        ForEach(Array(boards.enumerated()), id: \.element.id) { n, b in
+            HomeBoardSection(feed: BoardCache.shared.feed(b), board: b, skip: n == 0 ? HomeHeroSection.count : 0, landscape: landscape) {
+                boards.forEach { BoardCache.shared.feed($0).load(force: true) }
             }
+            .padding(.top, 24)
         }
-    }
-
-    private func loadLegacy() async {
-        do { legacyChannels = try await HuangguoClient.shared.legacyChannels(); legacyError = nil } catch { legacyError = error }
     }
 }
 
@@ -2780,7 +2693,6 @@ struct HomeFolderEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name: String = ""
     @State private var icon: String = "folder"
-    @State private var locked: Bool = false
     @State private var selectedKeys: [String] = []
     @State private var filterText: String = ""
 
@@ -2857,7 +2769,6 @@ struct HomeFolderEditorSheet: View {
                                 }
                             }
                         }
-                        DSToggleRow("Face ID 隐私锁定", isOn: $locked, icon: "lock.fill", subtitle: "开启后切入该文件夹需先通过生物识别验证")
                     }
                     .padding(14)
                     .dsCard(16)
@@ -2952,7 +2863,7 @@ struct HomeFolderEditorSheet: View {
                         icon: icon,
                         sourceKeys: selectedKeys,
                         lastActiveKey: initialFolder?.lastActiveKey ?? selectedKeys.first,
-                        locked: locked
+                        locked: false
                     )
                     onSave(folder)
                     dismiss()

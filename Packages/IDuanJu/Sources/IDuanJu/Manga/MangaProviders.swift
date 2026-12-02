@@ -31,7 +31,7 @@ struct MangaSourceID: RawRepresentable, Codable, Hashable, Identifiable, Sendabl
         default: pluginID.flatMap { PluginStore.snapshot($0)?.manifest.description } ?? "JS 插件"
         }
     }
-    /// Adult comic plugins are only listed when 片源管理 → 成人漫画 is on (and the lock is open).
+    /// 用户的漫画源分级标记。
     var isAdult: Bool { pluginID.map { PluginStore.snapshot($0)?.manifest.adult ?? true } ?? false }
     var provider: MangaProvider {
         switch self {

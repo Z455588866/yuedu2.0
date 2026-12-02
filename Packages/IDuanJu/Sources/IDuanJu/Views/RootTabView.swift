@@ -153,8 +153,6 @@ struct RootTabView: View {
         .onAppear {
             Router.handler = { r in paths[tab].append(r) }
         }
-        // Cold start: restore a saved TDLib login (no network login, nothing is sent).
-        .task { await TDLibService.shared.bootstrap() }
     }
 
     @ViewBuilder

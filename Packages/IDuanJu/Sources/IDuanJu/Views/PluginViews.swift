@@ -71,7 +71,7 @@ struct PluginsView: View {
         case channels, subs, cms
     }
     private enum StatusFilter: String, CaseIterable {
-        case all = "全部", on = "已启用", off = "已停用", updatable = "可更新", error = "异常", login = "需登录", adult = "18+"
+        case all = "全部", on = "已启用", off = "已停用", updatable = "可更新", error = "异常", login = "需登录"
     }
     private enum SubFilter: String, CaseIterable {
         case all = "全部", updates = "有更新", failed = "拉取失败"
@@ -125,8 +125,6 @@ struct PluginsView: View {
         return list
     }
 
-    private var hiddenAdult: Int { store.plugins.count - store.visiblePlugins.count }
-
     /// Subscriptions already fetched may declare newer versions for installed plugins.
     private var subscriptionUpdates: [String: (version: String, url: String, subURL: String)] {
         var map: [String: (String, String, String)] = [:]
@@ -160,7 +158,6 @@ struct PluginsView: View {
             case .updatable: if !updIDs.contains(p.id) { return false }
             case .error: if !isErrorPlugin(p) { return false }
             case .login: if !p.manifest.allowsLogin { return false }
-            case .adult: if !p.manifest.adult { return false }
             }
             guard !q.isEmpty else { return true }
             let origin = shortPluginOrigin(p.origin, subscriptions: store.subscriptions)
@@ -257,9 +254,6 @@ struct PluginsView: View {
 
             // Footer note
             Group {
-                if hiddenAdult > 0 && mode == .channels {
-                    note("另有 \(hiddenAdult) 个成人插件已隐藏：在「片源管理」解锁后显示。").padding(.top, 12)
-                }
                 note("插件在独立沙箱里运行：无 eval、严控域名白名单与私网隔离，Cookie 与存储互不可见。")
                     .padding(.top, 10)
                     .padding(.bottom, batchMode ? 110 : 36)
@@ -708,7 +702,6 @@ struct PluginsView: View {
         let offCount = allVisible.count - onCount
         let errCount = allVisible.filter { isErrorPlugin($0) }.count
         let loginCount = allVisible.filter { $0.manifest.allowsLogin }.count
-        let adultCount = allVisible.filter { $0.manifest.adult }.count
 
         let chips: [(StatusFilter, String)] = [
             (.all, "全部 \(allVisible.count)"),
@@ -717,7 +710,6 @@ struct PluginsView: View {
         ] + (updatableCount > 0 ? [(.updatable, "可更新 \(updatableCount)")] : [])
           + (errCount > 0 ? [(.error, "异常 \(errCount)")] : [])
           + (loginCount > 0 ? [(.login, "支持登录 \(loginCount)")] : [])
-          + (adultCount > 0 ? [(.adult, "18+ \(adultCount)")] : [])
 
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -821,7 +813,6 @@ struct PluginsView: View {
                             HStack(spacing: 6) {
                                 Text(p.manifest.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(STVTheme.text).lineLimit(1)
                                 Text("v\(p.manifest.version)").font(.system(size: 11.5)).foregroundStyle(STVTheme.tertiary)
-                                if p.manifest.adult { DSTag(text: "18+") }
                             }
                             Text("\(origin) · \(p.enabled ? "已启用" : "已停用")")
                                 .font(.system(size: 12)).foregroundStyle(STVTheme.secondary).lineLimit(1)
@@ -843,7 +834,6 @@ struct PluginsView: View {
                                     DSStatus(text: "→ \(pendingUpdate?.manifest.version ?? subUpdate?.version ?? "新版")", tone: .accent)
                                 }
                                 if loggedIn { DSStatus(text: "已登录", tone: .ok) }
-                                if p.manifest.adult { DSTag(text: "18+") }
                             }
                             Text(p.disabledReason ?? "\(origin) · \(p.manifest.author.name)")
                                 .font(.system(size: 12))
@@ -1067,11 +1057,10 @@ struct PluginsView: View {
         let list = filteredCMSSites
         let deadCount = allSites.filter { (cmsLatencyMs[$0.key] ?? 1) < 0 && $0.enabled }.count
         let grouped = Dictionary(grouping: list) { s -> String in
-            if s.adult { return "18+ 采集站" }
             if s.origin.hasPrefix("订阅：") { return "订阅导入" }
             return "手动添加"
         }
-        let groupOrder = ["订阅导入", "手动添加", "18+ 采集站"].filter { !(grouped[$0] ?? []).isEmpty }
+        let groupOrder = ["订阅导入", "手动添加"].filter { !(grouped[$0] ?? []).isEmpty }
         let autoExpand = !cmsQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cmsFilter != .all || list.count <= 12
 
         Group {
@@ -1367,7 +1356,6 @@ struct PluginsView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(s.name).dsFont(15.5, .medium).foregroundStyle(STVTheme.text).lineLimit(1)
-                    if s.adult { DSTag(text: "18+") }
                     if let lat = cmsLatencyMs[s.key] {
                         DSStatus(text: lat > 0 ? "\(lat)ms" : "失效", tone: lat > 0 ? .ok : .warn)
                     }
@@ -1376,7 +1364,6 @@ struct PluginsView: View {
             }
             Spacer(minLength: 0)
             Menu {
-                Toggle("成人内容（需片源管理解锁）", isOn: Binding(get: { s.adult }, set: { cms.setAdult(s.key, $0) }))
                 Button("删除", systemImage: "trash", role: .destructive) { cms.remove(s.key) }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 16, weight: .semibold)).foregroundStyle(STVTheme.secondary).frame(width: 36, height: 40).contentShape(Rectangle())
@@ -1689,7 +1676,6 @@ struct PluginSubscriptionDetailView: View {
                     if let ver = e.version {
                         Text("v\(ver)").font(.system(size: 11.5)).foregroundStyle(STVTheme.tertiary)
                     }
-                    if e.adult ?? true { DSTag(text: "18+") }
                 }
                 if let fromOther {
                     Text("已由「\(fromOther)」安装 v\(inst?.manifest.version ?? "")")
@@ -1755,7 +1741,6 @@ struct PluginConsentSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 8) {
                             Text(m.name).dsFont(19, .bold, relativeTo: .title3).foregroundStyle(STVTheme.text)
-                            if m.adult { DSStatus(text: "18+", tone: .warn) }
                         }
                         Text("\(m.type.label) · v\(m.version) · 作者 \(m.author.name)").dsFont(14, relativeTo: .subheadline).foregroundStyle(STVTheme.secondary)
                         if let d = m.description, !d.isEmpty { Text(d).dsFont(14, relativeTo: .subheadline).foregroundStyle(STVTheme.text) }
@@ -1843,7 +1828,6 @@ private struct PluginBatchConsentSheet: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 8) {
                                 Text(p.manifest.name).dsFont(16, .medium).foregroundStyle(STVTheme.text)
-                                if p.manifest.adult { DSStatus(text: "18+", tone: .warn) }
                                 Spacer(minLength: 0)
                                 Text("v\(p.manifest.version)").dsFont(12, relativeTo: .caption).foregroundStyle(STVTheme.secondary)
                             }
@@ -1902,7 +1886,6 @@ private struct AddCMSSheet: View {
     let done: (String?) -> Void
     @State private var name = ""
     @State private var api = ""
-    @State private var adult = false
     @State private var busy = false
     @State private var error: String?
     @ObservedObject private var gate = SourceGate.shared
@@ -1913,10 +1896,6 @@ private struct AddCMSSheet: View {
                     DSTextField("名称（可选）", text: $name, icon: "tag")
                     DSTextField("https://…/api.php/provide/vod/", text: $api, icon: "link", id: "cms.api")
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    if gate.unlocked {
-                        Toggle(isOn: $adult) { Text("成人内容（隐藏在片源管理之后）").dsFont(15).foregroundStyle(STVTheme.text) }
-                            .toggleStyle(DSSwitch()).padding(.vertical, 6)
-                    }
                     Text("苹果 CMS v10 采集接口。添加时会请求一次 ?ac=list 验证；http 地址会自动改用 https。")
                         .dsFont(12, relativeTo: .caption).foregroundStyle(STVTheme.tertiary).lineSpacing(3)
                     if let error { Text(error).dsFont(13, relativeTo: .footnote).foregroundStyle(DSTone.danger) }
@@ -1941,7 +1920,7 @@ private struct AddCMSSheet: View {
     private func add() {
         busy = true; error = nil
         Task {
-            do { let s = try await CMSStore.shared.add(name: name, api: api, adult: adult); done("已添加采集站 \(s.name)（\(s.categories.count) 个分类）") }
+            do { let s = try await CMSStore.shared.add(name: name, api: api, adult: false); done("已添加采集站 \(s.name)（\(s.categories.count) 个分类）") }
             catch { self.error = error.localizedDescription }
             busy = false
         }
@@ -1978,7 +1957,7 @@ struct PluginDetailView: View {
                     DSToggleRow("启用", isOn: Binding(get: { p.enabled }, set: { store.setEnabled(id, $0) })).accessibilityIdentifier("plugin.enabled")
                     if let r = p.disabledReason { Text(r).dsFont(13, relativeTo: .footnote).foregroundStyle(STVTheme.accentWarm).dsRow() }
                     DSRow("版本", value: p.manifest.version)
-                    DSRow("类型", value: p.manifest.type.label + (p.manifest.adult ? " · 18+" : ""))
+                    DSRow("类型", value: p.manifest.type.label)
                     DSRow("作者", value: p.manifest.author.name)
                     DSRow("来源", value: p.origin)
                     DSRow("签名", value: p.publicKey == nil ? "未签名" : "已固定作者公钥")

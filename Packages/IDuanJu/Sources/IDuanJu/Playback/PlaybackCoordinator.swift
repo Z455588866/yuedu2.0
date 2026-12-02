@@ -46,7 +46,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         if ProcessInfo.processInfo.environment["STV_NO_FALLBACK"] == "1" { return false }
         #endif
         guard case .direct(let u)? = src, u.host == "127.0.0.1", let stream else { return false }
-        return !stream.url.hasPrefix("tdfile://") && !stream.url.hasPrefix("file://") && LocalHLSProxy.token(of: stream.url) == nil
+        return !stream.url.hasPrefix("file://") && LocalHLSProxy.token(of: stream.url) == nil
     }
 
     /// User-facing failure text with the AVFoundation code (so a device report pins the cause).
@@ -1150,7 +1150,7 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
                     }
                 }
                 guard !Task.isCancelled, self.activation == token, let stream = self.chosen[target] else { return }
-                if stream.kind == .mp4Cenc || (stream.kind == .mp4Clear && !stream.url.hasPrefix("tdfile://") && !stream.url.hasPrefix("file://")) {
+                if stream.kind == .mp4Cenc || (stream.kind == .mp4Clear && !stream.url.hasPrefix("file://")) {
                     let vid = self.episodes[target].vid
                     if let local = try? await EpisodePlaybackLoader.playableFile(vid: vid, stream: stream) {
                         guard !Task.isCancelled, self.activation == token else { return }
@@ -1357,14 +1357,6 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
                 if let f = EpisodePlaybackLoader.cachedFile(vid: ep.vid, stream: s) { return .file(f) }
                 if !bypass, let src = await self?.cencStream(s, index: i) { return src }
                 return .file(try await EpisodePlaybackLoader.playableFile(vid: ep.vid, stream: s))
-            case .mp4Clear where s.url.hasPrefix("tdfile://"):
-                // TDLib video: plain progressive file from the loopback proxy, downloaded window by window.
-                guard let ref = TDFileRef(s.url) else { throw ProviderError.invalid(s.url) }
-                let source = try await TDLibService.shared.streamSource()
-                guard let src = await self?.tdStream(ref, source: source, budget: BufferSettings.budget(for: series.source), index: i) else {
-                    throw ProviderError.upstream("本地播放代理启动失败")
-                }
-                return src
             case .mp4Clear where s.url.hasPrefix("file://"):
                 // Downloaded (offline) Telegram video.
                 guard let u = URL(string: s.url) else { throw ProviderError.upstream("文件地址无效") }
@@ -1460,14 +1452,6 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
 
     /// Read-ahead for a streamed 红果 episode (a 1080p episode is roughly 5–40 MB).
     static let cencBudget = 64 * 1_048_576
-
-    private func tdStream(_ ref: TDFileRef, source: TDFileStreamSource, budget: Int, index i: Int) -> Source? {
-        guard let proxied = LocalHLSProxy.shared.tdURL(ref, budget: budget, source: source),
-              let u = URL(string: proxied), let tok = LocalHLSProxy.token(of: proxied) else { return nil }
-        if let old = prefetchTokens[i], old != tok { LocalHLSProxy.shared.release(old) }
-        prefetchTokens[i] = tok
-        return .direct(u)
-    }
 
     func choose(_ s: HGStream, for i: Int, automatic: Bool = false) {
         guard chosen[i] != s else { return }
@@ -1622,19 +1606,6 @@ final class PlaybackCoordinator: NSObject, @preconcurrency AVPictureInPictureCon
         guard let i = readyIndex, let tok = prefetchTokens[i] else { return }
         guard force || Date().timeIntervalSince(lastPrefetchPoll) > 1 else { return }
         lastPrefetchPoll = Date()
-        if let td = LocalHLSProxy.shared.tdSession(tok) {
-            // TDLib stream: seek moves the download window; the buffer layer = bytes TDLib has from here on.
-            let d = duration, frac = d > 0 ? t / d : 0
-            Task { [weak self] in
-                if force { await td.seek(fraction: frac) }
-                guard let b = await td.buffered(from: frac), d > 0 else { return }
-                await MainActor.run {
-                    guard let self, self.readyIndex == i, self.prefetchTokens[i] == tok else { return }
-                    self.setPrebuffer(bytes: b.bytes, until: min(d, b.until * d), lowStorage: false)
-                }
-            }
-            return
-        }
         // MP4 units are chunk indices; map playback time to a chunk by fraction of the duration.
         let pos: Double
         if chosen[i]?.kind.isProgressiveMP4 == true, duration > 0, let st = LocalHLSProxy.shared.status(tok), st.total >= 0 {

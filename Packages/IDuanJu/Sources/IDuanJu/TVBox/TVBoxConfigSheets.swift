@@ -74,7 +74,6 @@ struct TVBoxManualSheet: View {
     let submit: (String, String, Bool) -> Void
     @State private var name = ""
     @State private var api = ""
-    @State private var isAdult = false
 
     var body: some View {
         DSSheet("手动加站", subtitle: "苹果 CMS 采集接口，加入「自建配置」") {
@@ -83,20 +82,13 @@ struct TVBoxManualSheet: View {
                     DSTextField("站点名称（可选）", text: $name, icon: "tag")
                     DSTextField("http(s)://…/api.php/provide/vod/", text: $api, icon: "link", id: "tvbox.manual.api")
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                    if adult {
-                        HStack(spacing: 12) {
-                            Text("成人内容（隐藏在片源管理之后）").dsFont(15).foregroundStyle(STVTheme.text).frame(maxWidth: .infinity, alignment: .leading)
-                            DSSwitchControl(isOn: $isAdult, label: "成人内容")
-                        }
-                        .padding(.vertical, 6)
-                    }
                     SheetStatus(busy: busy, error: error)
                 }
                 .padding(.horizontal, 20).padding(.bottom, 12)
             }
         } footer: {
             DSSheetFooter {
-                SheetAction(title: "添加", busy: busy != nil, enabled: !api.trimmed.isEmpty, id: "tvbox.manual.add") { submit(name, api, isAdult) }
+                SheetAction(title: "添加", busy: busy != nil, enabled: !api.trimmed.isEmpty, id: "tvbox.manual.add") { submit(name, api, false) }
             }
         }
         .dsSheetChrome([.medium, .large])

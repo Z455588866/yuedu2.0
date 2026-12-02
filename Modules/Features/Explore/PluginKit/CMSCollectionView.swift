@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// 苹果 CMS 采集站管理：添加（https 校验）、连通性测速、启停、成人标记、删除。
+/// 苹果 CMS 采集站管理：添加（https 校验）、连通性测速、启停、删除。
 /// 采集站本身作为数据源，其页面浏览由插件 provider 体系承载。
 struct CMSCollectionView: View {
     @ObservedObject private var store = CMSStore.shared
     @State private var showAdd = false
     @State private var addName = ""
     @State private var addAPI = ""
-    @State private var addAdult = false
     @State private var message: String?
     @State private var testing: Set<String> = []
     @State private var testResults: [String: String] = [:]
@@ -81,7 +80,6 @@ struct CMSCollectionView: View {
             TextField(localized("名称（可选）"), text: $addName)
             TextField("https://example.com/api.php", text: $addAPI)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
-            Toggle(localized("成人内容"), isOn: $addAdult)
             Button(localized("取消"), role: .cancel) {}
             Button(localized("添加")) { Task { await addSite() } }
         } message: {
@@ -97,9 +95,9 @@ struct CMSCollectionView: View {
                 message = localized("连通性验证失败，请检查地址")
                 return
             }
-            try store.add(name: addName, api: normalized, adult: addAdult)
+            try store.add(name: addName, api: normalized, adult: false)
             message = String(format: localized("已添加采集站：%@"), addName.isEmpty ? normalized : addName)
-            addName = ""; addAPI = ""; addAdult = false
+            addName = ""; addAPI = ""
         } catch {
             message = String(format: localized("添加失败：%@"), error.localizedDescription)
         }

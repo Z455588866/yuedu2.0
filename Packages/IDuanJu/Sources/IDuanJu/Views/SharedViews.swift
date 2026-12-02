@@ -90,7 +90,6 @@ enum Route: Hashable {
     case history
     case sources
     case licenses
-    case downloads
     case mangaHome
     case musicHome
     case musicSettings
@@ -160,7 +159,6 @@ extension View {
         case .history: LibraryListView(kind: .history)
         case .sources: SourcesView()
         case .licenses: LicensesView()
-        case .downloads: DownloadsView()
         case .mangaHome: MangaHomeView()
         case .musicHome: MusicHomeView(isRootTab: false)
         case .musicSettings: MusicSettingsView()
@@ -313,8 +311,9 @@ enum Catalog {
         if let d = details[s.id] { return d }
         let d: HGSeriesDetail
         switch s.source {
-        case .hongguo: d = try await HongguoClient.shared.detail(seriesId: s.seriesId, web: false)
-        case .huangguo: d = try await HuangguoClient.shared.detail(s)
+        case .hongguo, .huangguo:
+            // 内置源已全部移除：旧收藏 / 历史里残留的条目不再解析，也不再发请求。
+            throw ProviderError.unsupported("该内置片源已移除，请改用自己导入的源")
         default:
             guard let p = Sites.provider(s.source) else { throw ProviderError.unsupported(s.source.label) }
             d = try await p.detail(s)
@@ -324,18 +323,12 @@ enum Catalog {
         return d
     }
 
-    /// 红果 second pass: cast / tags / rating from the official site, merged into the cached detail.
-    @MainActor static func enriched(_ s: HGSeries, _ d: HGSeriesDetail) async -> HGSeriesDetail? {
-        guard s.source == .hongguo, d.cast.isEmpty, d.tags.isEmpty,
-              let w = try? await HongguoClient.shared.webDetail(seriesId: s.seriesId) else { return nil }
-        let out = HongguoClient.enrich(details[s.id] ?? d, with: w)
-        details[s.id] = out
-        return out
-    }
+    /// 内置源已移除，不再做二次补全。
+    @MainActor static func enriched(_ s: HGSeries, _ d: HGSeriesDetail) async -> HGSeriesDetail? { nil }
     static func resolve(_ s: HGSeries, _ ep: HGEpisode) async throws -> HGResolvedVideo {
         switch s.source {
-        case .hongguo: return try await HongguoClient.shared.resolve(seriesId: s.seriesId, vid: ep.vid)
-        case .huangguo: return try await HuangguoClient.shared.resolve(seriesId: s.seriesId, episode: ep)
+        case .hongguo, .huangguo:
+            throw ProviderError.unsupported("该内置片源已移除，请改用自己导入的源")
         default:
             guard let p = Sites.provider(s.source) else { throw ProviderError.unsupported(s.source.label) }
             return try await p.resolve(s, ep)

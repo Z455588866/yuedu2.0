@@ -1,5 +1,4 @@
 import Foundation
-import LocalAuthentication
 import Combine
 
 struct HomeFolder: Codable, Hashable, Identifiable {
@@ -11,22 +10,16 @@ struct HomeFolder: Codable, Hashable, Identifiable {
     var locked: Bool = false
 }
 
-/// Which extra sources are visible. Adult long-video sites are OFF by default and only appear after
-/// the user enables them in 我的 → 片源管理; an optional Face ID lock hides them again on every cold start.
+/// Which extra sources are visible on 首页 / 搜索.
 @MainActor
 final class SourceGate: ObservableObject {
     static let shared = SourceGate()
 
     @Published private(set) var enabled: Set<DramaSource>
-    @Published private(set) var lockEnabled: Bool
-    /// Session flag: Face ID passed since launch (always true when the lock is off).
-    @Published private(set) var unlocked: Bool
-    /// Adult Telegram channels (presets bhg1232 / NudefilmsTV, or channels the user marks adult).
-    @Published private(set) var adultChannels: Bool
+    /// 所有内容默认可见（保留该属性以兼容只读引用）。
+    var unlocked: Bool { true }
     /// Adult manga sources (none shipped yet; the switch gates any added later).
     @Published private(set) var adultManga: Bool
-    /// 黄果 (视频站 / App 源 / AI 站) is 18+: hidden until switched on here, like the long-video sites.
-    @Published private(set) var huangguo: Bool
     /// Persisted custom ordering of Home top-bar sources (keys from `HomeSource.key`). Empty = default order.
     @Published private(set) var homeOrder: [String]
     /// Sources folded off the Home top tab bar (still enabled for Search & 1-tap accessible in the Channel sheet).
@@ -37,10 +30,7 @@ final class SourceGate: ObservableObject {
     @Published private(set) var homeAliases: [String: String] = [:]
     /// Starred source keys (`DramaSource.rawValue`) pinned to the front of Search source strip.
     @Published private(set) var pinnedSearchSources: [String] = []
-    /// Session-unlocked folder IDs for folders with `locked == true`.
-    @Published private(set) var unlockedFolderIDs: Set<String> = []
-    /// User-configurable visibility for Home feature tabs (频道 / 漫画 / 小说 / 音乐 / TVBox) & MacCMS adapter.
-    @Published private(set) var showChannelsTab: Bool
+    /// User-configurable visibility for Home feature tabs (漫画 / 小说 / 音乐 / TVBox) & MacCMS adapter.
     @Published private(set) var showMangaTab: Bool
     @Published private(set) var showNovelTab: Bool
     @Published private(set) var showMusicTab: Bool
@@ -58,7 +48,6 @@ final class SourceGate: ObservableObject {
     private static let pinnedSearchKey = "stv.search.pinnedSources"
     nonisolated private static let aliasLock = NSLock()
     nonisolated(unsafe) private static var aliasSnap: [String: String] = [:]
-    private static let showChannelsKey = "stv.home.showChannels"
     private static let showMangaKey = "stv.home.showManga"
     private static let showNovelKey = "stv.home.showNovel"
     private static let showMusicKey = "stv.home.showMusic"
@@ -68,11 +57,7 @@ final class SourceGate: ObservableObject {
     private init() {
         let raw = d.stringArray(forKey: "stv.sources.enabled") ?? []
         enabled = Set(raw.compactMap(DramaSource.init(rawValue:)).filter { $0.isDynamic || $0.isAdult })
-        lockEnabled = d.bool(forKey: "stv.sources.lock")
-        unlocked = !d.bool(forKey: "stv.sources.lock")
-        adultChannels = d.bool(forKey: "stv.sources.adultChannels")
         adultManga = d.bool(forKey: "stv.sources.adultManga")
-        huangguo = d.bool(forKey: "stv.sources.huangguo")
         homeOrder = d.stringArray(forKey: Self.homeOrderKey) ?? []
         homeHidden = Set(d.stringArray(forKey: Self.homeHiddenKey) ?? [])
         homeFolders = Self.decodeFolders(from: d.data(forKey: Self.homeFoldersKey))
@@ -80,7 +65,6 @@ final class SourceGate: ObservableObject {
         homeAliases = loadedAliases
         Self.updateAliasSnap(loadedAliases)
         pinnedSearchSources = d.stringArray(forKey: Self.pinnedSearchKey) ?? []
-        showChannelsTab = (d.object(forKey: Self.showChannelsKey) as? Bool) ?? true
         showMangaTab = (d.object(forKey: Self.showMangaKey) as? Bool) ?? true
         showNovelTab = (d.object(forKey: Self.showNovelKey) as? Bool) ?? true
         showMusicTab = (d.object(forKey: Self.showMusicKey) as? Bool) ?? true
@@ -92,10 +76,7 @@ final class SourceGate: ObservableObject {
         // Simulator screenshot hook: STV_SOURCES enables selected sites for this run.
         if let e = ProcessInfo.processInfo.environment["STV_SOURCES"], !e.isEmpty {
             enabled = Set(e.split(separator: ",").compactMap { DramaSource(rawValue: String($0)) })
-            huangguo = e.split(separator: ",").contains("huangguo")
-            unlocked = true
         }
-        if ProcessInfo.processInfo.environment["STV_ADULT_CHANNELS"] == "1" { adultChannels = true; unlocked = true }
         #endif
     }
 
@@ -117,23 +98,13 @@ final class SourceGate: ObservableObject {
         if s.isTVBox { return showTVBoxTab && (!s.isAdult || unlocked) }
         if s.cmsKey != nil && !enableCMS { return false }
         if s.isDynamic { return (!s.isAdult || unlocked) && Sites.all.contains(s) }
-        return s == .huangguo ? showHuangguo : s.isBuiltin || (unlocked && enabled.contains(s))
-    }
-    /// Series-level check: Telegram videos from adult channels follow the adult-channel switch.
-    func isVisible(_ s: HGSeries) -> Bool {
-        guard s.source == .telegram else { return isVisible(s.source) }
-        return !(s.tags.contains(TGVideoProvider.adultTag)) || showAdultChannels
+        return s.isBuiltin || (unlocked && enabled.contains(s))
     }
     /// Sources offered in the search tab strip (installed video/shortdrama plugins + CMS sites).
     var searchSources: [DramaSource] { visibleSites }
 
-    var showAdultChannels: Bool { unlocked && adultChannels }
-    var showAdultManga: Bool { unlocked && adultManga }
-    var showHuangguo: Bool { unlocked && huangguo }
-    func setHuangguo(_ on: Bool) { huangguo = on; d.set(on, forKey: "stv.sources.huangguo"); revision += 1 }
-    func setAdultChannels(_ on: Bool) { adultChannels = on; d.set(on, forKey: "stv.sources.adultChannels"); revision += 1 }
+    var showAdultManga: Bool { adultManga }
     func setAdultManga(_ on: Bool) { adultManga = on; d.set(on, forKey: "stv.sources.adultManga"); revision += 1 }
-    func setShowChannelsTab(_ on: Bool) { showChannelsTab = on; d.set(on, forKey: Self.showChannelsKey); revision += 1 }
     func setShowMangaTab(_ on: Bool) { showMangaTab = on; d.set(on, forKey: Self.showMangaKey); revision += 1 }
     func setShowNovelTab(_ on: Bool) { showNovelTab = on; d.set(on, forKey: Self.showNovelKey); revision += 1 }
     func setShowMusicTab(_ on: Bool) { showMusicTab = on; d.set(on, forKey: Self.showMusicKey); revision += 1 }
@@ -160,11 +131,7 @@ final class SourceGate: ObservableObject {
     func reloadFromDefaults() {
         let raw = d.stringArray(forKey: "stv.sources.enabled") ?? []
         enabled = Set(raw.compactMap(DramaSource.init(rawValue:)).filter { $0.isDynamic || $0.isAdult })
-        lockEnabled = d.bool(forKey: "stv.sources.lock")
-        if !lockEnabled { unlocked = true }
-        adultChannels = d.bool(forKey: "stv.sources.adultChannels")
         adultManga = d.bool(forKey: "stv.sources.adultManga")
-        huangguo = d.bool(forKey: "stv.sources.huangguo")
         homeOrder = d.stringArray(forKey: Self.homeOrderKey) ?? []
         homeHidden = Set(d.stringArray(forKey: Self.homeHiddenKey) ?? [])
         homeFolders = Self.decodeFolders(from: d.data(forKey: Self.homeFoldersKey))
@@ -172,7 +139,6 @@ final class SourceGate: ObservableObject {
         homeAliases = loadedAliases
         Self.updateAliasSnap(loadedAliases)
         pinnedSearchSources = d.stringArray(forKey: Self.pinnedSearchKey) ?? []
-        showChannelsTab = (d.object(forKey: Self.showChannelsKey) as? Bool) ?? true
         showMangaTab = (d.object(forKey: Self.showMangaKey) as? Bool) ?? true
         showNovelTab = (d.object(forKey: Self.showNovelKey) as? Bool) ?? true
         showMusicTab = (d.object(forKey: Self.showMusicKey) as? Bool) ?? true
@@ -237,32 +203,6 @@ final class SourceGate: ObservableObject {
         guard !homeOrder.isEmpty else { return }
         homeOrder = []
         d.removeObject(forKey: Self.homeOrderKey)
-        revision += 1
-    }
-
-    func setLock(_ on: Bool) async {
-        if on {
-            guard await authenticate(reason: "开启隐藏片源锁") else { return }
-            lockEnabled = true; unlocked = true
-        } else {
-            if lockEnabled && !unlocked {
-                guard await authenticate(reason: "关闭隐藏片源锁") else { return }
-            }
-            lockEnabled = false; unlocked = true
-        }
-        d.set(lockEnabled, forKey: "stv.sources.lock")
-        revision += 1
-    }
-
-    @discardableResult func unlock() async -> Bool {
-        if unlocked { return true }
-        unlocked = await authenticate(reason: "解锁隐藏片源")
-        revision += 1
-        return unlocked
-    }
-    func relock() {
-        unlockedFolderIDs.removeAll()
-        if lockEnabled { unlocked = false }
         revision += 1
     }
 
@@ -337,9 +277,8 @@ final class SourceGate: ObservableObject {
         d.set(homeHidden.sorted(), forKey: Self.homeHiddenKey)
 
         let fid = "f_" + UUID().uuidString.prefix(8).lowercased()
-        let folder = HomeFolder(id: fid, name: finalName, icon: icon, sourceKeys: normKeys, lastActiveKey: normKeys.first, locked: locked)
+        let folder = HomeFolder(id: fid, name: finalName, icon: icon, sourceKeys: normKeys, lastActiveKey: normKeys.first, locked: false)
         homeFolders.append(folder)
-        if locked { unlockedFolderIDs.insert(fid) }
         saveFolders()
 
         let token = "folder:" + fid
@@ -430,7 +369,6 @@ final class SourceGate: ObservableObject {
         guard let idx = homeFolders.firstIndex(where: { $0.id == folderID }) else { return }
         let members = homeFolders[idx].sourceKeys
         homeFolders.remove(at: idx)
-        unlockedFolderIDs.remove(folderID)
         saveFolders()
 
         let token = "folder:" + folderID
@@ -449,17 +387,8 @@ final class SourceGate: ObservableObject {
     }
 
     func isFolderUnlocked(_ folder: HomeFolder) -> Bool {
-        !folder.locked || unlockedFolderIDs.contains(folder.id)
-    }
-
-    func unlockFolder(_ folderID: String) async -> Bool {
-        if unlockedFolderIDs.contains(folderID) { return true }
-        let ok = await authenticate(reason: "解锁私密文件夹")
-        if ok {
-            unlockedFolderIDs.insert(folderID)
-            revision += 1
-        }
-        return ok
+        // 隐私锁已移除：文件夹始终可直接进入。
+        true
     }
 
     func pinTopBarToken(_ token: String, allVisibleTokens: [String]) {
@@ -485,15 +414,5 @@ final class SourceGate: ObservableObject {
         }
         d.set(pinnedSearchSources, forKey: Self.pinnedSearchKey)
         revision += 1
-    }
-
-    private func authenticate(reason: String) async -> Bool {
-        let ctx = LAContext()
-        var err: NSError?
-        // Device passcode fallback keeps it usable without biometrics; only skip auth when no device passcode exists (e.g. Simulator).
-        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
-            return err?.code == LAError.passcodeNotSet.rawValue
-        }
-        return (try? await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)) ?? false
     }
 }

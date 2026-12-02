@@ -242,7 +242,7 @@ struct PermissionDiff: Hashable {
         flag("允许过 Cloudflare 验证", old.allowsCF, new.allowsCF)
         flag("插件私有存储", old.allowsStorage, new.allowsStorage)
         flag("请你登录该站点", old.allowsLogin, new.allowsLogin)
-        flag("成人内容", old.adult, new.adult)
+        flag("内容分级标记", old.adult, new.adult)
         let oldShare = Set(old.cookieShareRules.map { "\($0.from)->\($0.to.sorted().joined(separator: ","))[\($0.names.sorted().joined(separator: ","))]" })
         let newShare = Set(new.cookieShareRules.map { "\($0.from)->\($0.to.sorted().joined(separator: ","))[\($0.names.sorted().joined(separator: ","))]" })
         if !newShare.subtracting(oldShare).isEmpty { flags.append("新增：跨授权域名共享指定登录 Cookie") }

@@ -112,19 +112,12 @@ enum AppBackup {
             var homeFolders: [HomeFolderItem]? = nil
             var homeAliases: [String: String]? = nil
             var pinnedSearchSources: [String]? = nil
-            var showChannelsTab: Bool? = nil
             var showMangaTab: Bool? = nil
             var showNovelTab: Bool? = nil
             var showMusicTab: Bool? = nil
             var showTVBoxTab: Bool? = nil
             var enableCMS: Bool? = nil
-            var adultChannels: Bool? = nil
             var adultManga: Bool? = nil
-        }
-        struct TGChannelItem: Codable {
-            var username: String
-            var title: String? = nil
-            var isAdult: Bool? = nil
         }
         struct MangaProgressItem: Codable {
             var item: MangaItem
@@ -284,7 +277,6 @@ enum AppBackup {
         var cmsSites: [CMSSiteItem]? = nil
         var pluginSubscriptions: [PluginSubItem]? = nil
         var pluginBundles: [PluginBundleItem]? = nil
-        var tgChannels: [TGChannelItem]? = nil
         var mangaFavorites: [MangaItem]? = nil
         var mangaProgress: [MangaProgressItem]? = nil
         var mangaFavMeta: MangaFavMeta? = nil
@@ -598,7 +590,6 @@ enum AppBackup {
             MangaStore.shared.reloadFromDefaults()
             NovelStore.shared.reloadFromDefaults()
             NovelPrefs.shared.reloadFromDefaults()
-            TGStore.shared.reloadFromDefaults()
             MusicStore.shared.reloadFromDefaults()
             LXMusicSourceStore.shared.reloadFromDisk()
             MusicFreePluginStore.shared.reloadFromDisk()
@@ -789,18 +780,6 @@ enum AppBackup {
                 if let incMap = value as? [String: [String: String]] {
                     LegadoVars.mergeAll(incMap)
                 }
-            case "stv.tg.channels":
-                if let incData = value as? Data,
-                   let incList = try? JSONDecoder().decode([TGChannel].self, from: incData) {
-                    let curList = d.data(forKey: key).flatMap { try? JSONDecoder().decode([TGChannel].self, from: $0) } ?? []
-                    if let out = try? JSONEncoder().encode(unionByID(incList, curList, id: \.id)) { d.set(out, forKey: key) }
-                }
-            case "stv.tg.rules":
-                if let incData = value as? Data,
-                   let incList = try? JSONDecoder().decode([TGRule].self, from: incData) {
-                    let curList = d.data(forKey: key).flatMap { try? JSONDecoder().decode([TGRule].self, from: $0) } ?? []
-                    if let out = try? JSONEncoder().encode(unionByID(incList, curList, id: \.id)) { d.set(out, forKey: key) }
-                }
             case "stv.sources.enabled", "stv.tvbox.adult":
                 if let incArr = value as? [String] {
                     let curArr = d.stringArray(forKey: key) ?? []
@@ -818,7 +797,7 @@ enum AppBackup {
                     let merged = curMap.merging(incMap) { _, inc in inc }
                     if let out = try? JSONEncoder().encode(merged) { d.set(out, forKey: key) }
                 }
-            case "stv.sources.huangguo", "stv.sources.adultChannels", "stv.sources.adultManga":
+            case "stv.sources.adultManga":
                 let incBool = (value as? Bool) ?? false
                 d.set(d.bool(forKey: key) || incBool, forKey: key)
             default:
@@ -1099,10 +1078,6 @@ enum AppBackup {
                 ))
             }
         }
-        let tgs = TGStore.shared.channels.map { c in
-            PortableData.TGChannelItem(username: c.username, title: c.title, isAdult: c.isAdult)
-        }
-
         // Manga
         let mangaStore = MangaStore.shared
         let mangaProg = mangaStore.recent.prefix(100).map { p in
@@ -1271,22 +1246,15 @@ enum AppBackup {
             },
             homeAliases: gate.homeAliases.isEmpty ? nil : gate.homeAliases,
             pinnedSearchSources: gate.pinnedSearchSources.isEmpty ? nil : gate.pinnedSearchSources,
-            showChannelsTab: gate.showChannelsTab,
             showMangaTab: gate.showMangaTab,
             showNovelTab: gate.showNovelTab,
             showMusicTab: gate.showMusicTab,
             showTVBoxTab: gate.showTVBoxTab,
             enableCMS: gate.enableCMS,
-            adultChannels: gate.adultChannels,
             adultManga: gate.adultManga
         )
-        let adultUnlockedNow = gate.unlocked && (
-            !gate.lockEnabled
-            || gate.showHuangguo
-            || gate.adultChannels
-            || gate.adultManga
+        let adultUnlockedNow = gate.adultManga
             || PluginStore.shared.plugins.contains(where: { $0.manifest.adult && $0.enabled })
-        )
 
         return PortableData(
             progress: progs,
@@ -1298,7 +1266,6 @@ enum AppBackup {
             cmsSites: cmsList,
             pluginSubscriptions: pluginSubs,
             pluginBundles: bundles,
-            tgChannels: tgs,
             mangaFavorites: mangaStore.favorites,
             mangaProgress: mangaProg,
             mangaFavMeta: mangaStore.favMeta,
@@ -1395,13 +1362,6 @@ enum AppBackup {
             let cur = d.data(forKey: "stv.plugins.subscriptions").flatMap { try? JSONDecoder().decode([PluginSubscription].self, from: $0) } ?? []
             let mapped = incSubs.filter { !$0.url.isEmpty }.map { PluginSubscription(url: $0.url, name: $0.name ?? "") }
             if let out = try? JSONEncoder().encode(unionByID(cur, mapped, id: \.url)) { d.set(out, forKey: "stv.plugins.subscriptions") }
-        }
-
-        // 5. TG channels
-        if let incTgs = portable.tgChannels, !incTgs.isEmpty {
-            let cur = d.data(forKey: "stv.tg.channels").flatMap { try? JSONDecoder().decode([TGChannel].self, from: $0) } ?? []
-            let mapped = incTgs.map { TGChannel(username: $0.username, title: $0.title ?? "", isAdult: $0.isAdult ?? false) }
-            if let out = try? JSONEncoder().encode(unionByID(mapped, cur, id: \.id)) { d.set(out, forKey: "stv.tg.channels") }
         }
 
         // 6. Manga favorites (with tombstones) & reading progress
@@ -1725,19 +1685,14 @@ enum AppBackup {
             if let incPinned = hp.pinnedSearchSources, !incPinned.isEmpty {
                 d.set(incPinned, forKey: "stv.search.pinnedSources")
             }
-            if let v = hp.showChannelsTab { d.set(v, forKey: "stv.home.showChannels") }
             if let v = hp.showMangaTab { d.set(v, forKey: "stv.home.showManga") }
             if let v = hp.showNovelTab { d.set(v, forKey: "stv.home.showNovel") }
             if let v = hp.showMusicTab { d.set(v, forKey: "stv.home.showMusic") }
             if let v = hp.showTVBoxTab { d.set(v, forKey: "stv.home.showTVBox") }
             if let v = hp.enableCMS { d.set(v, forKey: "stv.sources.enableCMS") }
-            if hp.adultChannels == true { d.set(true, forKey: "stv.sources.adultChannels") }
             if hp.adultManga == true { d.set(true, forKey: "stv.sources.adultManga") }
         }
 
-        if portable.adultUnlocked == true {
-            d.set(true, forKey: "stv.sources.huangguo")
-        }
         if let adStrip = portable.adStripEnabled {
             HLSAdFilter.enabled = adStrip
         }
