@@ -491,79 +491,14 @@ struct PluginDetailView: View {
         Group {
             if let rec {
                 Form {
-                    Section {
-                        NavigationLink {
-                            PluginBrowserView(pluginID: pluginID)
-                        } label: {
-                            Label(localized("浏览插件内容"), systemImage: "square.grid.2x2.fill")
-                        }
-                        Button {
-                            if let host = rec.manifest.httpDomains.first {
-                                verifyURL = URL(string: "https://" + host.replacingOccurrences(of: "*.", with: ""))
-                            }
-                        } label: {
-                            Label(localized("去验证 / 登录"), systemImage: "lock.shield")
-                        }
-                        .disabled(rec.manifest.httpDomains.isEmpty)
-                        if rec.manifest.allowsLogin {
-                            NavigationLink {
-                                PluginAccountView(pluginID: pluginID)
-                            } label: {
-                                Label(localized("插件账号"), systemImage: "person.circle")
-                            }
-                        }
-                    }
-                    Section(localized("信息")) {
-                        LabeledContent(localized("名称"), value: rec.manifest.name)
-                        LabeledContent(localized("版本"), value: rec.manifest.version)
-                        LabeledContent(localized("类型"), value: rec.manifest.type.label)
-                        LabeledContent(localized("作者"), value: rec.manifest.author.name)
-                        LabeledContent(localized("来源"), value: rec.origin)
-                        if let key = rec.publicKey {
-                            LabeledContent(localized("签名"), value: String(key.prefix(12)) + "…")
-                        } else {
-                            LabeledContent(localized("签名"), value: localized("未签名"))
-                        }
-                        if let desc = rec.manifest.description {
-                            Text(desc).font(DSFont.caption).foregroundStyle(DSColor.textSecondary)
-                        }
-                        LabeledContent(localized("源文件"), value: rec.manifest.entry)
-                    }
+                    actionsSection(rec)
+                    infoSection(rec)
                     capabilitiesSection(rec)
                     settingsSection(rec)
-                    Section {
-                        ForEach(rec.manifest.httpDomains, id: \.self) { Text($0).font(DSFont.caption) }
-                        ForEach(rec.extraDomains, id: \.self) { domain in
-                            HStack {
-                                Text(domain).font(DSFont.caption).foregroundStyle(DSColor.accent)
-                                Spacer()
-                                Button(role: .destructive) { store.removeDomain(pluginID, domain); refresh() } label: {
-                                    Image(systemName: "minus.circle")
-                                }
-                            }
-                        }
-                        Button { showAddDomain = true } label: {
-                            Label(localized("授权新域名"), systemImage: "plus.circle")
-                        }
-                    } header: {
-                        Text(localized("授权域名"))
-                    } footer: {
-                        if let m = domainMessage { Text(m).font(DSFont.caption2) }
-                    }
-                    Section(localized("数据")) {
-                        Button { PluginRuntime.unloadAll() } label: {
-                            Label(localized("重启插件运行时"), systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        Button(role: .destructive) { confirmClearData = true } label: {
-                            Label(localized("清除 Cookie 与存储"), systemImage: "trash")
-                        }
-                    }
+                    domainsSection(rec)
+                    dataSection()
                     logsSection()
-                    Section {
-                        Button(role: .destructive) { confirmUninstall = true } label: {
-                            Text(localized("卸载插件"))
-                        }
-                    }
+                    uninstallSection()
                 }
             } else {
                 ContentUnavailableView(localized("插件不存在"), systemImage: "puzzlepiece.extension")
@@ -607,6 +542,94 @@ struct PluginDetailView: View {
             Text(localized("卸载后插件文件和数据将被删除。"))
         }
         .onAppear { refresh() }
+    }
+
+    /// 以下各 Section 均拆为独立方法，避免整个 Form 的 ViewBuilder 类型检查链过长导致编译超时。
+    @ViewBuilder
+    private func actionsSection(_ rec: InstalledPlugin) -> some View {
+        Section {
+            NavigationLink {
+                PluginBrowserView(pluginID: pluginID)
+            } label: {
+                Label(localized("浏览插件内容"), systemImage: "square.grid.2x2.fill")
+            }
+            Button {
+                if let host = rec.manifest.httpDomains.first {
+                    verifyURL = URL(string: "https://" + host.replacingOccurrences(of: "*.", with: ""))
+                }
+            } label: {
+                Label(localized("去验证 / 登录"), systemImage: "lock.shield")
+            }
+            .disabled(rec.manifest.httpDomains.isEmpty)
+            if rec.manifest.allowsLogin {
+                NavigationLink {
+                    PluginAccountView(pluginID: pluginID)
+                } label: {
+                    Label(localized("插件账号"), systemImage: "person.circle")
+                }
+            }
+        }
+    }
+
+    private func infoSection(_ rec: InstalledPlugin) -> some View {
+        Section(localized("信息")) {
+            LabeledContent(localized("名称"), value: rec.manifest.name)
+            LabeledContent(localized("版本"), value: rec.manifest.version)
+            LabeledContent(localized("类型"), value: rec.manifest.type.label)
+            LabeledContent(localized("作者"), value: rec.manifest.author.name)
+            LabeledContent(localized("来源"), value: rec.origin)
+            if let key = rec.publicKey {
+                LabeledContent(localized("签名"), value: String(key.prefix(12)) + "…")
+            } else {
+                LabeledContent(localized("签名"), value: localized("未签名"))
+            }
+            if let desc = rec.manifest.description {
+                Text(desc).font(DSFont.caption).foregroundStyle(DSColor.textSecondary)
+            }
+            LabeledContent(localized("源文件"), value: rec.manifest.entry)
+        }
+    }
+
+    @ViewBuilder
+    private func domainsSection(_ rec: InstalledPlugin) -> some View {
+        Section {
+            ForEach(rec.manifest.httpDomains, id: \.self) { Text($0).font(DSFont.caption) }
+            ForEach(rec.extraDomains, id: \.self) { domain in
+                HStack {
+                    Text(domain).font(DSFont.caption).foregroundStyle(DSColor.accent)
+                    Spacer()
+                    Button(role: .destructive) { store.removeDomain(pluginID, domain); refresh() } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                }
+            }
+            Button { showAddDomain = true } label: {
+                Label(localized("授权新域名"), systemImage: "plus.circle")
+            }
+        } header: {
+            Text(localized("授权域名"))
+        } footer: {
+            if let m = domainMessage { Text(m).font(DSFont.caption2) }
+        }
+    }
+
+    private func dataSection() -> some View {
+        Section(localized("数据")) {
+            Button { PluginRuntime.unloadAll() } label: {
+                Label(localized("重启插件运行时"), systemImage: "arrow.triangle.2.circlepath")
+            }
+            Button(role: .destructive) { confirmClearData = true } label: {
+                Label(localized("清除 Cookie 与存储"), systemImage: "trash")
+            }
+        }
+    }
+
+    private func uninstallSection() -> some View {
+        Section {
+            Button(role: .destructive) { confirmUninstall = true } label: {
+                Text(localized("卸载插件"))
+            }
+        }
     }
 
     /// 拆出「能力」Section，避免整个 Form 的 ViewBuilder 类型检查链过长导致编译超时。
