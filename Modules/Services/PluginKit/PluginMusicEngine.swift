@@ -151,6 +151,20 @@ final class PluginMusicEngine: ObservableObject {
         loadCurrent()
     }
 
+    /// Convenience overload for the ported i短剧 external-music settings/detail views, which
+    /// operate on the rich `PluginExtMusicTrack` model.
+    func play(track: PluginExtMusicTrack, in list: [PluginExtMusicTrack]? = nil, openFull: Bool = false) {
+        let engineTrack = PluginExtMusicBridge.toEngine(track)
+        let engineList = (list ?? [track]).map { PluginExtMusicBridge.toEngine($0) }
+        play(track: engineTrack, in: engineList, openFull: openFull)
+    }
+
+    /// Whether the floating mini bar should be shown (mirrors i短剧's flag used by detail views).
+    var shouldShowGlobalMiniBar: Bool { currentTrack != nil && !miniBarDismissed }
+
+    /// Alias used by the ported settings page's quality picker.
+    func switchQuality(to q: PluginMusicQuality) { setQuality(q) }
+
     func togglePlayPause() {
         guard let player else { return }
         if isPlaying {
@@ -220,6 +234,29 @@ final class PluginMusicEngine: ObservableObject {
 
     func cyclePlayMode() { playMode = playMode.next }
 
+    // MARK: - Live EQ bridge (called from PluginMusicFXStore settings changes)
+
+    /// Live attach/detach of the 12-biquad MTAudioProcessingTap on the current item (no restart).
+    func applyEffectsState() {
+        let on = PluginMusicFXStore.shared.settings.on
+        let item = player?.currentItem
+        let q = activeStreamName
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            _ = await PluginMusicFXTap.apply(on: on, item: item, qualityLabel: q)
+        }
+    }
+
+    /// Settings changed but the on/off state did not: refresh coefficients in place.
+    func refreshSignalPathOutput() {
+        guard let item = player?.currentItem else { return }
+        let on = PluginMusicFXStore.shared.settings.on
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            _ = await PluginMusicFXTap.apply(on: on, item: item, qualityLabel: self.activeStreamName)
+        }
+    }
+
     /// Switch to another resolved stream (换源) for the current track.
     func selectStream(_ stream: PluginStream) {
         let gen = generation + 1
@@ -279,35 +316,39 @@ final class PluginMusicEngine: ObservableObject {
 
     /// Charts embed a low-quality preview URL; silently upgrade to the selected tier in the
     /// background so the song starts instantly but ends up at the requested quality.
+    /// Resolves playable streams from either an idj1 plugin or an external source
+    /// (洛雪 / MusicFree / personal NAS), selected by the track id prefix.
+    private func resolveStreams(for track: PluginMusicTrack) async -> [PluginStream] {
+        let kind = PluginExtMusicBridge.sourceKind(of: track.id)
+        if ["lx", "mf", PluginMusicSourceKind.navidrome.rawValue,
+            PluginMusicSourceKind.emby.rawValue, PluginMusicSourceKind.fnos.rawValue].contains(kind) {
+            return await PluginExtMusicBridge.resolvePlay(track, quality: quality)
+        }
+        guard !track.pluginId.isEmpty, PluginMusicProvider.supports(track.pluginId, "play") else { return [] }
+        return (try? await PluginMusicProvider.play(track.pluginId, track: track, quality: quality)) ?? []
+    }
+
     private func resolveHigherQualityIfNeeded(track: PluginMusicTrack, generation gen: Int) {
-        guard track.pluginId.isEmpty == false,
-              PluginMusicProvider.supports(track.pluginId, "play") else { return }
         Task { @MainActor [weak self] in
             guard let self, self.generation == gen else { return }
-            guard let streams = try? await PluginMusicProvider.play(track.pluginId, track: track, quality: self.quality),
-                  let best = streams.first, best.url != track.url else { return }
-            guard self.generation == gen else { return }
+            let streams = await self.resolveStreams(for: track)
+            guard self.generation == gen, let best = streams.first, best.url != track.url else { return }
             self.alternatives = streams
             self.startPlayer(stream: best, generation: gen)
         }
     }
 
     private func resolveStream(track: PluginMusicTrack, generation gen: Int) {
-        guard !track.pluginId.isEmpty else {
-            isLoading = false
-            statusMessage = "这个曲目没有可播放的地址"
-            return
-        }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let streams = try? await PluginMusicProvider.play(track.pluginId, track: track, quality: self.quality)
+            let streams = await self.resolveStreams(for: track)
             guard self.generation == gen else { return }
-            guard let stream = streams?.first else {
+            guard let stream = streams.first else {
                 self.isLoading = false
                 self.statusMessage = "未能解析播放地址，请检查登录或换一首"
                 return
             }
-            self.alternatives = streams ?? []
+            self.alternatives = streams
             self.startPlayer(stream: stream, generation: gen)
         }
     }
@@ -330,6 +371,14 @@ final class PluginMusicEngine: ObservableObject {
         let player = AVPlayer(playerItem: item)
         player.automaticallyWaitsToMinimizeStalling = true
         self.player = player
+
+        // Attach the live 10-band DSP tap when the equalizer is enabled.
+        if PluginMusicFXStore.shared.settings.on {
+            Task { @MainActor [weak self] in
+                guard let self, self.player?.currentItem === item else { return }
+                _ = await PluginMusicFXTap.apply(on: true, item: item, qualityLabel: stream.name)
+            }
+        }
 
         // Periodic time updates (hop to main; the callback is @Sendable).
         timeObserver = player.addPeriodicTimeObserver(
@@ -385,9 +434,17 @@ final class PluginMusicEngine: ObservableObject {
     private func loadLyrics(for track: PluginMusicTrack, generation gen: Int) {
         lyricsTask?.cancel()
         lyricsTask = Task { @MainActor [weak self] in
-            guard let self, !track.pluginId.isEmpty,
-                  PluginMusicProvider.supports(track.pluginId, "lyrics") else { return }
-            let lines = try? await PluginMusicProvider.lyrics(track.pluginId, track: track)
+            guard let self else { return }
+            let kind = PluginExtMusicBridge.sourceKind(of: track.id)
+            let isExternal = ["lx", "mf"].contains(kind)
+            let lines: [PluginMusicLyricLine]?
+            if isExternal {
+                lines = await PluginExtMusicBridge.resolveLyrics(track)
+            } else {
+                guard !track.pluginId.isEmpty,
+                      PluginMusicProvider.supports(track.pluginId, "lyrics") else { return }
+                lines = try? await PluginMusicProvider.lyrics(track.pluginId, track: track)
+            }
             guard self.generation == gen else { return }
             self.lyrics = lines ?? []
         }

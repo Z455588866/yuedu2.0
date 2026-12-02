@@ -10,6 +10,7 @@ struct PluginMusicNowPlayingView: View {
     @State private var showQueue = false
     @State private var showQuality = false
     @State private var showStreams = false
+    @State private var showEQ = false
     @State private var showSleep = false
     @State private var showTranslation = true
     @State private var dragProgress: Double?
@@ -40,6 +41,7 @@ struct PluginMusicNowPlayingView: View {
         .sheet(isPresented: $showQueue) { queueSheet }
         .sheet(isPresented: $showQuality) { qualitySheet }
         .sheet(isPresented: $showStreams) { streamsSheet }
+        .sheet(isPresented: $showEQ) { PluginMusicEffectsSheet() }
         .sheet(isPresented: $showSleep) { sleepSheet }
         .sheet(item: $artistRef) { ref in
             PluginMusicArtistSheet(ref: ref)
@@ -305,6 +307,7 @@ struct PluginMusicNowPlayingView: View {
                 withAnimation { showLyrics.toggle() }
             }
             action(icon: "arrow.triangle.2.circlepath", label: localized("换源"), active: false) { showStreams = true }
+            action(icon: "equalizer.horizontal", label: localized("音效"), active: PluginMusicFXStore.shared.settings.on) { showEQ = true }
             action(icon: "slider.vertical.3", label: localized("音质"), active: false) { showQuality = true }
             action(icon: engine.playMode.symbol, label: engine.playMode.label, active: true) { engine.cyclePlayMode() }
             action(icon: "moon.zzz", label: engine.sleepRemainingSec != nil ? "\(max(1, (engine.sleepRemainingSec ?? 0) / 60))分" : localized("定时"), active: engine.sleepRemainingSec != nil) {

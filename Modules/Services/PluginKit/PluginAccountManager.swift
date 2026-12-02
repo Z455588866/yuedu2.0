@@ -37,6 +37,11 @@ final class PluginAccountManager: ObservableObject {
 
     @Published private(set) var profiles: [String: PluginAccountProfile] = [:]
     @Published private(set) var syncing: Set<String> = []
+    /// 最近一次同步结果提示（按插件 ID 区分），供音乐设置页 toast 展示。
+    @Published private(set) var lastSyncNote: [String: String] = [:]
+
+    private static let pullThrottle: TimeInterval = 300
+    private var lastPullAt: [String: Date] = [:]
 
     private init() { reloadFromDefaults() }
 
@@ -165,6 +170,31 @@ final class PluginAccountManager: ObservableObject {
             PluginLog.add(pluginID, localized("账号状态刷新失败") + "：" + error.localizedDescription)
         }
         return profiles[pluginID]
+    }
+
+    /// 同步账号云端数据（移植版范围：账号资料 + 云歌单；本 App 无观看历史/收藏/小说书架模型）。
+    /// 供音乐设置页「立即同步」按钮调用；force=true 时忽略节流。
+    func syncAccount(_ pluginID: String, force: Bool = false) async {
+        guard isLoggedIn(pluginID) else { return }
+        let now = Date()
+        if !force, let prev = lastPullAt[pluginID], now.timeIntervalSince(prev) < Self.pullThrottle { return }
+        lastPullAt[pluginID] = now
+        syncing.insert(pluginID)
+        defer { syncing.remove(pluginID) }
+
+        var parts: [String] = []
+        let profile = await refreshProfile(pluginID, pullAfter: false)
+
+        if PluginRuntime.supportsCapability(pluginID, "accountPlaylists") {
+            let count = await PluginMusicStore.shared.syncCloudPlaylists()
+            if count > 0 { parts.append("歌单 \(count) 个") }
+        }
+
+        if !parts.isEmpty {
+            lastSyncNote[pluginID] = "已同步 " + parts.joined(separator: " · ")
+        } else if force {
+            lastSyncNote[pluginID] = profile != nil ? "已是最新状态" : "同步未生效：账号状态异常"
+        }
     }
 
     /// 退出登录：调用插件 logout（若支持），清除本地资料与 Cookie。

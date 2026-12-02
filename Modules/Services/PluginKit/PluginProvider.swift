@@ -111,6 +111,12 @@ enum PluginOut {
         return list.filter { seen.insert($0.id).inserted }
     }
 
+    /// Generic uniqueness by a caller-supplied key (used by the ported external music hub).
+    static func unique<T, K: Hashable>(_ list: [T], _ key: (T) -> K) -> [T] {
+        var seen = Set<K>()
+        return list.filter { seen.insert(key($0)).inserted }
+    }
+
     static func categories(_ v: Any?) -> [PluginCategory] {
         let all = ((v as? [[String: Any]]) ?? []).prefix(80).compactMap { c -> PluginCategory? in
             let id = s(c["id"]), name = s(c["name"], max: 60)

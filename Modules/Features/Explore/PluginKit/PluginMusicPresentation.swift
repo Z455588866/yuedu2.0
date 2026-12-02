@@ -7,6 +7,7 @@ import SwiftUI
 struct PluginMusicPresentation: ViewModifier {
     @ObservedObject private var engine = PluginMusicEngine.shared
     @ObservedObject private var hub = NowPlayingHub.shared
+    @State private var showManager = false
 
     func body(content: Content) -> some View {
         content
@@ -20,6 +21,12 @@ struct PluginMusicPresentation: ViewModifier {
             }
             .fullScreenCover(isPresented: $engine.showFullPlayer) {
                 PluginMusicNowPlayingView()
+            }
+            .sheet(isPresented: $showManager) {
+                NavigationStack { PluginManagerView() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("pluginMusicOpenManager"))) { _ in
+                showManager = true
             }
             .animation(.easeInOut(duration: 0.2), value: engine.currentTrack?.stableID)
             .animation(.easeInOut(duration: 0.2), value: engine.showFullPlayer)

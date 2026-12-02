@@ -13,10 +13,17 @@ struct PluginMusicPortalView: View {
     @State private var selectedPluginID: String?
     @State private var searchText = ""
     @State private var showsSearch = false
+    @State private var showSettings = false
 
     enum SubTab: String, CaseIterable { case discover = "发现", charts = "排行", archive = "典藏", library = "曲库" }
 
     private var musicPlugins: [InstalledPlugin] { store.plugins.filter { $0.manifest.type == .music && $0.enabled } }
+    private var hasAnySource: Bool {
+        !musicPlugins.isEmpty
+            || !PluginLXMusicSourceStore.shared.sources.isEmpty
+            || !PluginMusicFreePluginStore.shared.plugins.isEmpty
+            || !PluginMusicStore.shared.nasConfigs.isEmpty
+    }
     private var activePluginID: String? {
         if let selectedPluginID, musicPlugins.contains(where: { $0.id == selectedPluginID }) { return selectedPluginID }
         return musicPlugins.first?.id
@@ -30,13 +37,21 @@ struct PluginMusicPortalView: View {
                     subTabBar
                     Spacer(minLength: 6)
                     pluginMenu
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(DSColor.textPrimary)
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(.plain)
+                    .clearGlassSurface(in: Circle())
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
                 .padding(.bottom, 6)
 
                 Group {
-                    if musicPlugins.isEmpty {
+                    if !hasAnySource {
                         emptyState
                     } else {
                         switch subTab {
@@ -52,6 +67,17 @@ struct PluginMusicPortalView: View {
         .navigationTitle(localized("音乐"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, isPresented: $showsSearch, prompt: localized("搜索歌曲 / 歌手"))
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                PluginExtMusicSettingsView()
+                    .navigationDestination(for: PluginExtMusicRoute.self) { route in
+                        switch route {
+                        case .musicArtist(let ref): PluginExtMusicArtistDetailView(ref: ref)
+                        case .musicAlbum(let ref): PluginExtMusicAlbumDetailView(ref: ref)
+                        }
+                    }
+            }
+        }
         .onSubmit(of: .search) {
             guard !searchText.trimmingCharacters(in: .whitespaces).isEmpty else { return }
             subTab = .library
@@ -123,11 +149,11 @@ struct PluginMusicPortalView: View {
         VStack(spacing: 14) {
             Spacer()
             Image(systemName: "music.note").font(.system(size: 44)).foregroundStyle(DSColor.textSecondary)
-            Text(localized("还没有音乐插件")).font(DSFont.headline).foregroundStyle(DSColor.textPrimary)
-            Text(localized("在插件管理里安装 type=music 的插件后，这里就能发现、排行与播放音乐。"))
+            Text(localized("还没有音乐音源")).font(DSFont.headline).foregroundStyle(DSColor.textPrimary)
+            Text(localized("安装音乐插件、洛雪/MusicFree 音源或添加个人 NAS 后，这里就能发现与播放音乐。"))
                 .font(DSFont.caption).foregroundStyle(DSColor.textSecondary).multilineTextAlignment(.center)
-            NavigationLink { PluginManagerView() } label: {
-                Label(localized("去安装插件"), systemImage: "plus").font(DSFont.subheadline)
+            Button { showSettings = true } label: {
+                Label(localized("去设置音源"), systemImage: "plus").font(DSFont.subheadline)
                     .padding(.horizontal, 18).padding(.vertical, 9)
             }
             .buttonStyle(.plain)
@@ -368,9 +394,16 @@ private struct LibraryTab: View {
 
     @MainActor
     private func search() async {
-        guard let id = pluginID, !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         loading = true
-        results = (try? await PluginMusicProvider.search(id, keyword: query)) ?? []
+        var found: [PluginMusicTrack] = []
+        // idj1 music plugin search
+        if let id = pluginID {
+            found.append(contentsOf: (try? await PluginMusicProvider.search(id, keyword: query)) ?? [])
+        }
+        // External sources: MusicFree plugins + personal NAS (LX is URL-resolution only)
+        found.append(contentsOf: await PluginExtMusicBridge.searchAll(keyword: query))
+        results = found
         loading = false
     }
 }
