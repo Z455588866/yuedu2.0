@@ -529,16 +529,7 @@ struct PluginDetailView: View {
                         }
                         LabeledContent(localized("源文件"), value: rec.manifest.entry)
                     }
-                    Section(localized("能力")) {
-                        ForEach(Array(rec.manifest.capabilities), id: \.self) { cap in
-                            Text(cap)
-                                .font(DSFont.caption)
-                        }
-                        if let exported = rec.exported, !exported.isEmpty {
-                            Text("已导出: " + exported.joined(separator: ", "))
-                                .font(DSFont.caption2).foregroundStyle(DSColor.textSecondary)
-                        }
-                    }
+                    capabilitiesSection(rec)
                     if let settings = rec.manifest.settings, !settings.isEmpty {
                         Section(localized("设置")) {
                             ForEach(settings) { setting in
@@ -638,6 +629,22 @@ struct PluginDetailView: View {
             Text(localized("卸载后插件文件和数据将被删除。"))
         }
         .onAppear { refresh() }
+    }
+
+    /// 拆出「能力」Section，避免整个 Form 的 ViewBuilder 类型检查链过长导致编译超时。
+    @ViewBuilder
+    private func capabilitiesSection(_ rec: InstalledPlugin) -> some View {
+        Section(localized("能力")) {
+            ForEach(Array(rec.manifest.capabilities), id: \.self) { cap in
+                Text(cap)
+                    .font(DSFont.caption)
+            }
+            if let exported = rec.exported, !exported.isEmpty {
+                Text("已导出: " + exported.joined(separator: ", "))
+                    .font(DSFont.caption2)
+                    .foregroundStyle(DSColor.textSecondary)
+            }
+        }
     }
 
     private func refresh() {
