@@ -7,7 +7,9 @@ import PackageDescription
 
 let package = Package(
     name: "IDuanJu",
-    platforms: [.iOS(.v16), .macOS(.v14)],
+    // 主工程部署目标为 iOS 17.0；本模块用到 navigationDestination(item:) 等 iOS 17+ API，
+    // platform 必须与主工程一致，否则编译器按更低版本检查会报 "only available in iOS 17+"。
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "IDuanJu", targets: ["IDuanJu"])
     ],
