@@ -218,6 +218,33 @@ struct yuedu_appApp: App {
         // 构建 navigationDestination 的 destination，那里执行主线程假设会直接 SIGABRT。
         IDuanJuBootstrap.installIfNeeded()
         Task { @MainActor in await IDuanJuBootstrap.warmUp() }
+
+        // 把用户导入的弹幕源接进 i短剧播放器：播放器现成的弹幕按钮会据此点亮，
+        // 并按剧名+集数取弹幕。宿主只注入一个取数闭包，模块无需 import 宿主类型。
+        IDuanJuDanmakuBridge.install { title, episode, episodeTitle in
+            let sources = await MainActor.run { DanmakuSourceStore.shared.enabledSources }
+            guard !sources.isEmpty else { return nil }
+            var number: String? = episode > 0 ? String(episode) : nil
+            if number == nil { number = DanmakuEpisodeNumber.from(episodeTitle) }
+            // 逐个尝试启用的弹幕源，命中第一条非空结果即用。
+            for source in sources {
+                if let track = try? await DanmakuService.autoMatch(
+                    title: title, episodeNumber: number, in: source
+                ), !track.items.isEmpty {
+                    return track.items.map { item in
+                        let hex = String(format: "#%06X", item.color)
+                        let mode: IDuanJuDanmakuItem.Mode
+                        switch item.mode {
+                            case 4: mode = .bottom
+                            case 5: mode = .top
+                            default: mode = .scroll
+                        }
+                        return IDuanJuDanmakuItem(time: item.time, text: item.text, color: hex, mode: mode)
+                    }
+                }
+            }
+            return nil
+        }
     }
 
     /// Presents the book-source import sheet whenever the deep-link handler

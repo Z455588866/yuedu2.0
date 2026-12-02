@@ -570,6 +570,8 @@ struct PlayerScreen: View {
     }
 
     private var danmakuAvailable: Bool {
+        // 宿主注入的弹幕源（用户导入的弹弹play兼容源）可用时，任何片源都能开弹幕。
+        if IDuanJuDanmakuBridge.isAvailable { return true }
         if series.source == .hongguo { return true }
         if co.current.flatMap { co.danmakuURL[$0] } != nil { return true }
         if let p = series.source.pluginID {

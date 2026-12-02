@@ -402,6 +402,29 @@ struct DanmakuOverlay: View {
     private func load() async {
         raw = []; placed = []; parsedColors = []; key = ""
         let r: HGDanmakuResult
+        // 优先走宿主注入的弹幕源桥（用户导入的弹弹play兼容源），取到就用；
+        // 桥未安装 / 没匹配到（nil 或空）时，回退到下面 i短剧 原有的插件 / 红果来源。
+        if IDuanJuDanmakuBridge.isAvailable,
+           let provider = IDuanJuDanmakuBridge.provider,
+           !pluginContext.seriesTitle.isEmpty {
+            settings.status = "弹幕加载中…"
+            let hostItems = await provider(pluginContext.seriesTitle, pluginContext.epNumber, pluginContext.episodeTitle)
+            if let hostItems, !hostItems.isEmpty {
+                let converted: [HGDanmaku] = hostItems.map { item in
+                    let mode: HGDanmaku.Mode
+                    switch item.mode {
+                        case .top: mode = .top
+                        case .bottom: mode = .bottom
+                        case .scroll: mode = .scroll
+                    }
+                    return HGDanmaku(time: item.time, text: item.text, color: item.color, mode: mode)
+                }
+                guard !Task.isCancelled else { return }
+                raw = converted
+                settings.status = "本集 \(converted.count) 条"
+                return
+            }
+        }
         if let source {
             settings.status = "弹幕加载中…"
             if let pluginID, !pluginID.isEmpty, source.hasPrefix("idj-danmaku://") {

@@ -123,3 +123,46 @@ public enum IDuanJuOrientation {
     @MainActor public static var currentMask: UIInterfaceOrientationMask { OrientationGate.mask }
     @MainActor public static func refresh() { OrientationGate.refreshPublic() }
 }
+
+// MARK: - 弹幕桥接
+// i短剧播放器自带弹幕按钮与渲染层，弹幕数据原本只来自插件 / 红果接口。
+// 宿主（Yuedu）另有一套用户导入的弹幕源（DanmakuService）。模块不能 import 宿主类型，
+// 故用这个公共桥把「按剧名+集数取弹幕」的能力注入进来：播放器优先用它，取不到再回退原来源。
+
+/// 宿主注入给 i短剧播放器的一条弹幕。字段与模块内 `HGDanmaku` 对齐，避免模块依赖宿主类型。
+public struct IDuanJuDanmakuItem: Sendable, Hashable {
+    /// 出现时间（秒）
+    public var time: Double
+    /// 弹幕文本
+    public var text: String
+    /// 颜色，形如 `#RRGGBB`
+    public var color: String
+    /// 显示模式
+    public enum Mode: String, Sendable, Hashable { case scroll, top, bottom }
+    public var mode: Mode
+
+    public init(time: Double, text: String, color: String = "#FFFFFF", mode: Mode = .scroll) {
+        self.time = time
+        self.text = text
+        self.color = color
+        self.mode = mode
+    }
+}
+
+/// 宿主 → i短剧 的弹幕数据桥。宿主在 App 启动时注入 `provider`；播放器拿到剧名/集号后来取弹幕。
+public enum IDuanJuDanmakuBridge {
+    /// 形参：剧名、集号（从 1 起）、集标题。返回 nil 表示宿主没有弹幕/未匹配到，播放器回退到原来源。
+    public typealias Provider = @Sendable (String, Int, String) async -> [IDuanJuDanmakuItem]?
+
+    /// 是否已有宿主弹幕能力。播放器的弹幕按钮据此点亮。
+    nonisolated(unsafe) public static var isAvailable: Bool = false
+
+    /// 宿主注入的取弹幕闭包。用 nonisolated(unsafe) 因为它是纯值闭包、只写一次，且播放器跨 actor 读取。
+    nonisolated(unsafe) public static var provider: Provider?
+
+    /// 宿主调用：装上弹幕能力。传入 nil 可移除。
+    public static func install(_ provider: Provider?) {
+        self.provider = provider
+        isAvailable = provider != nil
+    }
+}
