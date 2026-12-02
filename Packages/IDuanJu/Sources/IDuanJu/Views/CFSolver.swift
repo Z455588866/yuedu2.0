@@ -15,12 +15,7 @@ import WebKit
     private var webs: [String: WKWebView] = [:]
     private var reapTasks: [String: Task<Void, Never>] = [:]
 
-    /// 只给 `nonisolated(unsafe)` 的 CFSolverHook 全局闭包赋值，不碰任何 MainActor 状态，
-    /// 因此声明为 nonisolated、可从任意线程安全调用。
-    /// 关键：绝不能用 MainActor.assumeIsolated 包它——SwiftUI 可能在后台线程构建
-    /// navigationDestination 的 destination 视图（portal 的 init 在其中执行），
-    /// assumeIsolated 一旦不在主线程就直接 SIGABRT（无业务栈 → 表现为「点击即闪退/自动返回」）。
-    nonisolated static func install() {
+    static func install() {
         CFSolverHook.solveImpl = { s, u in await CFSolver.shared.solve(s, u) }
         CFSolverHook.fetchImpl = { s, u in await CFSolver.shared.fetch(s, u) }
     }
