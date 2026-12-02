@@ -21,7 +21,7 @@ enum IDuanJuDanmakuManualPicker {
         let host = UIHostingController(rootView: root)
         host.modalPresentationStyle = .pageSheet
         if let sheet = host.sheetPresentationController {
-            sheet.detents = [.medium, .large]
+            sheet.detents = [.medium(), .large()]
             sheet.prefersGrabberVisible = true
         }
         top.present(host, animated: true)

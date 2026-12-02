@@ -242,13 +242,15 @@ struct yuedu_appApp: App {
                 }
                 return nil
             },
-            manualPicker: { title, episode, _ in
+            manualPicker: { title, episode, _, done in
                 // 宿主 present 自己的「选源 + 搜剧名 + 选集」面板，选完把弹幕回填给播放器。
+                // `done` 由播放器传入（负责写回 matchKey 并提交），非 Sendable；显式标记后跨 actor 传递。
+                nonisolated(unsafe) let finish = done
                 Task { @MainActor in
                     IDuanJuDanmakuManualPicker.present(
                         title: title, episode: episode
                     ) { feed in
-                        IDuanJuDanmakuBridge.submitManual(feed)
+                        finish(feed)
                     }
                 }
             }
