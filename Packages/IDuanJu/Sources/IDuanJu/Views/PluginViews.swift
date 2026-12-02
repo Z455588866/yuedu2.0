@@ -5,8 +5,9 @@ import CoreImage.CIFilterBuiltins
 /// 值驱动的导航目标：两个不同的 wrapper 类型，避免 navigationDestination(item:) 按 Item 类型
 /// 区分 destination 时互相覆盖。item 值变化（含 pop 后再点不同项）都能稳定 push，
 /// 修复「两个 navigationDestination(isPresented:) 叠加 + 布尔派生值残留 → 第二个订阅点不进」。
-private struct PluginDetailNavTarget: Identifiable { let id: String }
-private struct PluginSubNavTarget: Identifiable { let id: String }
+/// navigationDestination(item:) 要求 Item 同时 conform Hashable（仅 Identifiable 不够）。
+private struct PluginDetailNavTarget: Identifiable, Hashable { let id: String }
+private struct PluginSubNavTarget: Identifiable, Hashable { let id: String }
 
 private extension PluginType {
     static let workbenchOrder: [PluginType] = [.shortdrama, .novel, .comic, .music, .video, .live]
