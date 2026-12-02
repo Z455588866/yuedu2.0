@@ -247,7 +247,7 @@ actor HGDanmakuClient {
 
     func fetch(seriesId: String, vid: String, fresh: Bool = false) async -> HGDanmakuResult {
         guard HongguoClient.looksSID(seriesId) || seriesId.allSatisfy(\.isNumber), !vid.isEmpty, vid.allSatisfy(\.isNumber) else {
-            return HGDanmakuResult(items: [], error: "仅红果来源的剧集支持弹幕")
+            return HGDanmakuResult(items: [], error: "当前片源暂不支持弹幕")
         }
         let key = seriesId + ":" + vid
         if !fresh, let (at, r) = cache[key], Date().timeIntervalSince(at) < (r.error.isEmpty ? 300 : 15) { return r }

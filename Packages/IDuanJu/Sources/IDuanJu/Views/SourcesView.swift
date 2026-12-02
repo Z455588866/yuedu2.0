@@ -228,7 +228,7 @@ struct PlayerCoreLicenses: View {
         let id: String; let title: String; let license: String; let links: [(String, String)]; let note: String; let files: [String]
     }
     private let items: [Item] = [
-        Item(id: "hg-current", title: "红果当前播放器签名", license: "Apache-2.0 变换来源 · OpenHongguo / gateway 0613b49",
+        Item(id: "hg-current", title: "播放器变换签名（Medusa 移植）", license: "Apache-2.0 变换来源 · OpenHongguo / gateway 0613b49",
              links: [("网关源码提交", "https://github.com/my-name-is-alan/get_video_streaming/commit/0613b49")],
              note: "当前 Medusa 封装移植自网关。KS/自定义变换源自 OpenHongguo 05aa580，按原生合成向量核对；具体来源和修改范围见 THIRD_PARTY_NOTICES.md。",
              files: ["HGCurrentPlayer-Apache-2.0"]),
@@ -341,7 +341,7 @@ struct LicensesView: View {
                 .padding(16)
                 .dsCard(18)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("MangaDex API · 包子漫画 · Telegram 网页预览").font(.headline).foregroundStyle(STVTheme.text)
+                    Text("MangaDex API · 网页预览").font(.headline).foregroundStyle(STVTheme.text)
                     Text("漫画与频道解析均为本应用独立实现；MangaDex 只请求全年龄/轻度分级内容。").font(.caption).foregroundStyle(STVTheme.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

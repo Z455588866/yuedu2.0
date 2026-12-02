@@ -73,7 +73,7 @@ actor HuangguoClient {
         let http = resp as? HTTPURLResponse
         let code = http?.statusCode ?? 0
         if let e = Self.challengeError(url: u, status: code, headers: http?.allHeaderFields ?? [:], body: d) {
-            SiteLog.add("[黄果] Cloudflare \(code) \(url) · UA \(SiteLog.shortUA(Self.userAgent(for: u))) · cookies \(CFCookies.names(for: url).joined(separator: ","))")
+            SiteLog.add("[片源] Cloudflare \(code) \(url) · UA \(SiteLog.shortUA(Self.userAgent(for: u))) · cookies \(CFCookies.names(for: url).joined(separator: ","))")
             throw e
         }
         guard (200..<300).contains(code) else { throw ProviderError.upstream("HTTP \(code)") }
@@ -158,7 +158,7 @@ actor HuangguoClient {
             for await r in g { if let r { g.cancelAll(); return r } }
             return nil
         }
-        guard let (base, _) = won else { throw ProviderError.upstream("黄果 AI 站镜像均不可用（\(cands.count) 个）") }
+        guard let (base, _) = won else { throw ProviderError.upstream("片源 AI 站镜像均不可用（\(cands.count) 个）") }
         aiBase = base
         UserDefaults.standard.set(base, forKey: Self.baseKey)
         Task { await self.learnMirrors(base) }
@@ -571,22 +571,22 @@ actor HuangguoClient {
         r.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         let (d, resp) = try await session.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else { throw ProviderError.upstream("黄果 AI 取流接口 HTTP \(code)") }
+        guard (200..<300).contains(code) else { throw ProviderError.upstream("片源 AI 取流接口 HTTP \(code)") }
         return try Self.parsePlayback(d, id: id, ep: ep)
     }
 
     static func parsePlayback(_ d: Data, id: String, ep: Int) throws -> AIPlayback {
         let env = try J.parse(d)
         guard J.int(env["status"]) == 1 || J.int(env["code"]) == 200 else {
-            throw ProviderError.upstream(J.str(env["msg"]).nonEmpty ?? "黄果 AI 取流失败")
+            throw ProviderError.upstream(J.str(env["msg"]).nonEmpty ?? "片源 AI 取流失败")
         }
         let data = J.dict(env["data"])
         guard J.str(data["manifest_method"]).uppercased() == "GET", J.str(data["id"]) == id, J.int(data["ep"]) == ep else {
-            throw ProviderError.upstream("黄果 AI 取流参数不匹配")
+            throw ProviderError.upstream("片源 AI 取流参数不匹配")
         }
         let streams = J.dict(data["streams"])
         let main = J.str(streams["main"])
-        guard main.hasPrefix("https://") else { throw ProviderError.upstream("黄果 AI 未返回播放地址") }
+        guard main.hasPrefix("https://") else { throw ProviderError.upstream("片源 AI 未返回播放地址") }
         let cdn = J.dict(data["cdn"])
         var h: [String: String] = [:]
         let key = J.str(cdn["authKey"]), value = J.str(cdn["authValue"]), app = J.str(cdn["app"])
@@ -707,7 +707,7 @@ actor HuangguoClient {
             let u = HTML.resolve(Self.frontendURL + "/", m[1])
             if URL(string: u)?.host == URL(string: Self.frontendURL)?.host { return try await text(u, referer: Self.frontendURL + "/", ttl: 3600) }
         }
-        throw ProviderError.upstream("黄果官网未提供可识别的接口脚本")
+        throw ProviderError.upstream("片源官网未提供可识别的接口脚本")
     }
 
     private func apiBase() async throws -> String {
@@ -723,7 +723,7 @@ actor HuangguoClient {
                    J.int((try? J.parse(d))?["code"]) == 200 { api = c; return c }
             }
         }
-        throw ProviderError.upstream("黄果旧 API 候选域名均不可用")
+        throw ProviderError.upstream("片源旧 API 候选域名均不可用")
     }
 
     private func legacyAccess() async throws -> LegacyAccess {
@@ -734,12 +734,12 @@ actor HuangguoClient {
         let s = try await frontendScript()
         func val(_ n: String) -> String { HTML.groups("[\"']" + n + "[\"']\\s*[:,]\\s*[\"']([^\"'\\\\\\r\\n]+)[\"']", s)?[1] ?? "" }
         let ik = val("interfaceKey"), pk = val("parameterKey"), piv = val("parameterIv")
-        guard !ik.isEmpty, pk.utf8.count == 16, piv.utf8.count == 16 else { throw ProviderError.upstream("黄果官网协议已变化，无法识别当前接口参数") }
+        guard !ik.isEmpty, pk.utf8.count == 16, piv.utf8.count == 16 else { throw ProviderError.upstream("片源官网协议已变化，无法识别当前接口参数") }
         let dev = Bytes.hex(Bytes.random(8)).uppercased() + String(Int64(Date().timeIntervalSince1970 * 1000))
         var a = LegacyAccess(interfaceKey: ik, paramKey: pk, paramIV: piv, token: "", deviceId: dev)
         let login = J.dict(try await legacyRequest("POST", "/api/app/mine/login/h5", ["devID": dev, "sysType": "ios", "isAppStore": false], a))
         let tok = J.str(login["token"])
-        guard !tok.isEmpty, !tok.contains(" ") else { throw ProviderError.upstream("黄果访客登录未返回有效令牌") }
+        guard !tok.isEmpty, !tok.contains(" ") else { throw ProviderError.upstream("片源访客登录未返回有效令牌") }
         a.token = tok
         access = a
         if let d = try? JSONEncoder().encode(a) { try? d.write(to: Self.sessionURL, options: .completeFileProtection) }
@@ -754,7 +754,7 @@ actor HuangguoClient {
                 access = nil; try? FileManager.default.removeItem(at: Self.sessionURL)
             }
         }
-        throw ProviderError.upstream("黄果访客登录已失效，请稍后重试")
+        throw ProviderError.upstream("片源访客登录已失效，请稍后重试")
     }
 
     private func legacyRequest(_ method: String, _ path: String, _ params: [String: Any]?, _ a: LegacyAccess) async throws -> Any {
@@ -780,7 +780,7 @@ actor HuangguoClient {
         r.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         let (d, resp) = try await session.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else { if code >= 500 { api = nil }; throw ProviderError.upstream("黄果旧 API 返回 HTTP \(code)") }
+        guard (200..<300).contains(code) else { if code >= 500 { api = nil }; throw ProviderError.upstream("片源旧 API 返回 HTTP \(code)") }
         let env = try J.parse(d)
         let c = J.str(env["code"])
         if !c.isEmpty, c != "200", c != "0" {
@@ -792,7 +792,7 @@ actor HuangguoClient {
             let plain = try Self.decryptResponse(s, interfaceKey: Array(a.interfaceKey.utf8))
             return try JSONSerialization.jsonObject(with: Data(plain), options: .fragmentsAllowed)
         }
-        guard let data = env["data"], !(data is NSNull) else { throw ProviderError.upstream("黄果旧 API 未返回数据") }
+        guard let data = env["data"], !(data is NSNull) else { throw ProviderError.upstream("片源旧 API 未返回数据") }
         return data
     }
 

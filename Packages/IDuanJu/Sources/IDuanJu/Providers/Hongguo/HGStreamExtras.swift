@@ -41,28 +41,28 @@ extension HongguoClient {
     }
 
     private func resolveWeb(seriesId: String, vid: String) async throws -> HGResolvedVideo {
-        guard Self.looksSID(vid) else { throw ProviderError.invalid("红果分集编号") }
+        guard Self.looksSID(vid) else { throw ProviderError.invalid("片源分集编号") }
         if let api = try? await resolveWebFallbackAPI(vid: vid), !api.streams.isEmpty {
             return api
         }
         guard Self.looksSID(seriesId), let pageURL = URL(string: Self.webPlayerOrigin + seriesId + "/" + vid) else {
-            throw ProviderError.invalid("红果网页地址")
+            throw ProviderError.invalid("片源网页地址")
         }
         var request = URLRequest(url: pageURL, timeoutInterval: 10)
         request.setValue(Self.webPlayerUA, forHTTPHeaderField: "User-Agent")
         request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
         let (data, response) = try await Self.webSession.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw ProviderError.upstream("红果网页取流 HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+            throw ProviderError.upstream("片源网页取流 HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
         }
         let html = String(decoding: data, as: UTF8.self)
         let prefix = "https://hongguoduanju.com/video/public/\(vid)/"
-        guard let start = html.range(of: prefix) else { throw ProviderError.upstream("红果网页缺少本集 MP4") }
+        guard let start = html.range(of: prefix) else { throw ProviderError.upstream("片源网页缺少本集 MP4") }
         let tail = html[start.lowerBound...]
         let end = tail.firstIndex(of: "\"") ?? tail.endIndex
         let rawURL = String(tail[..<end])
         guard let media = URL(string: rawURL), media.host == "hongguoduanju.com", media.pathExtension.lowercased() == "mp4" else {
-            throw ProviderError.upstream("红果网页片源地址无效")
+            throw ProviderError.upstream("片源网页片源地址无效")
         }
         let filename = media.deletingPathExtension().lastPathComponent
         let height = Int(filename.dropLast(1))

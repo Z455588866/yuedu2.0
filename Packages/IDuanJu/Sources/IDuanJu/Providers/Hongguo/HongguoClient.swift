@@ -150,7 +150,7 @@ actor HongguoClient {
         }
     }
 
-    /// Automatic 「重置红果设备注册」: video_model soft-rejects (HTTP 200 + 0 bytes) a registered device after it has
+    /// Automatic 「重置片源设备注册」: video_model soft-rejects (HTTP 200 + 0 bytes) a registered device after it has
     /// been used for a while, and nothing ever renewed it, so every later play came back empty until the user reset by hand.
     /// Drops the device only if it is still the one that failed (a concurrent prefetch may already have replaced it).
     /// Returns true when a different, usable device is now in place.
@@ -446,14 +446,14 @@ actor HongguoClient {
         let q = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return [] }
         guard var components = URLComponents(string: Self.webOrigin + "/incent_resource/suggestion") else {
-            throw ProviderError.invalid("红果联想地址无效")
+            throw ProviderError.invalid("片源联想地址无效")
         }
         components.queryItems = [
             URLQueryItem(name: "app_id", value: "8662"),
             URLQueryItem(name: "query", value: q),
             URLQueryItem(name: "count", value: String(min(max(limit, 1), 20)))
         ]
-        guard let url = components.url else { throw ProviderError.invalid("红果联想地址无效") }
+        guard let url = components.url else { throw ProviderError.invalid("片源联想地址无效") }
         var request = URLRequest(url: url)
         request.timeoutInterval = 5
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
@@ -462,7 +462,7 @@ actor HongguoClient {
         request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
         let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw ProviderError.upstream("红果搜索联想请求失败")
+            throw ProviderError.upstream("片源搜索联想请求失败")
         }
         let root = J.dict(try JSONSerialization.jsonObject(with: data))
         let payload = J.dict(root["data"])
@@ -622,7 +622,7 @@ actor HongguoClient {
         }
     }
 
-    /// DEBUG: logs how long a 红果 request took since `t0` (one line per call, for latency work).
+    /// DEBUG: logs how long a 片源 request took since `t0` (one line per call, for latency work).
     private static func timed<T>(_ label: String, _ t0: Date, _ work: () async -> T?) async -> T? {
         let v = await work()
         #if DEBUG
@@ -802,7 +802,7 @@ actor HongguoClient {
 
     func resolveFresh(vid: String) async throws -> HGResolvedVideo {
         guard !vid.isEmpty, vid.count <= 30, vid.allSatisfy(\.isNumber) else {
-            throw ProviderError.invalid("红果分集编号无效")
+            throw ProviderError.invalid("片源分集编号无效")
         }
         var lastErr: Error = ProviderError.upstream("没有可用播放流")
 
@@ -876,7 +876,7 @@ actor HongguoClient {
             return web
         }
         if lastErr is PlayerEmptyBody {
-            throw ProviderError.upstream("取流被上游空包拒绝，请稍后重试或在「我的」重置红果设备")
+            throw ProviderError.upstream("取流被上游空包拒绝，请稍后重试或在「我的」重置片源设备")
         }
         throw lastErr
     }
@@ -1004,7 +1004,7 @@ actor HongguoClient {
 
     func resolveWebFallbackAPI(vid: String) async throws -> HGResolvedVideo {
         guard let url = URL(string: "https://hongguoduanju.com/api/video/protected/fallback-play-info") else {
-            throw ProviderError.invalid("红果网页接口")
+            throw ProviderError.invalid("片源网页接口")
         }
         var req = URLRequest(url: url, timeoutInterval: 10)
         req.httpMethod = "POST"

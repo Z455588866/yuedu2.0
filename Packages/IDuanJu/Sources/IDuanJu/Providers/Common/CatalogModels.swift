@@ -36,8 +36,8 @@ struct DramaSource: RawRepresentable, Hashable, Codable, Identifiable, Sendable 
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .hongguo: "红果短剧"
-        case .huangguo: "黄果短剧"
+        case .hongguo: "短剧源 A"
+        case .huangguo: "短剧源 B"
         case .legado: "视频书"
         default:
             if let p = pluginID { PluginStore.snapshot(p)?.manifest.name ?? "插件（已移除）" }

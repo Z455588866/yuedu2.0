@@ -629,7 +629,7 @@ final class HongguoWebAccount: ObservableObject {
         )
         saveProfile(nextProfile, stampLogin: false)
         UserDefaults.standard.set(Double(max(incUpd, 1)), forKey: Self.updatedAtKey)
-        lastSyncNote = "已同步红果账号登录态"
+        lastSyncNote = "已同步账号登录态"
     }
 
     private static func parseProfileJSON(_ data: Data) -> (hasRoot: Bool, profile: Profile?) {
@@ -781,7 +781,7 @@ final class HongguoWebAccount: ObservableObject {
         case "rate_limited", "http 429":
             return "上报过于频繁，稍后自动重试"
         case "upstream_failed", "unavailable":
-            return "红果服务端暂不可用，稍后自动重试"
+            return "片源服务端暂不可用，稍后自动重试"
         default:
             return raw
         }
@@ -948,7 +948,7 @@ final class HongguoWebAccount: ObservableObject {
                     let json = res.text.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
                     let ok = (json?["isSuccess"] as? Bool) == true
                     if ok {
-                        self.lastSyncNote = "已同步第 \(episodeNumber) 集到红果"
+                        self.lastSyncNote = "已同步第 \(episodeNumber) 集到片源"
                         return
                     }
                     self.sessionTags.removeValue(forKey: key)
@@ -976,7 +976,7 @@ final class HongguoWebAccount: ObservableObject {
                     let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
                     let ok = (json?["isSuccess"] as? Bool) == true
                     if ok {
-                        self.lastSyncNote = "已同步第 \(episodeNumber) 集到红果"
+                        self.lastSyncNote = "已同步第 \(episodeNumber) 集到片源"
                         return
                     }
                     self.sessionTags.removeValue(forKey: key)

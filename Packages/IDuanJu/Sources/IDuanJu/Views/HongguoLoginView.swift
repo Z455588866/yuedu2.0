@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import WebKit
 
-/// Native QR login sheet for 红果短剧 (mirrors Android's `HongguoLoginScreen.kt`).
+/// Native QR login sheet for the built-in short-drama service.
 /// Drives a desktop-viewport `WKWebView` on `https://hongguoduanju.com`, extracts the QR image via JS bridge,
 /// and verifies login directly inside WebKit's same-origin session so `HttpOnly` cookies are never lost.
 struct HongguoLoginView: View {
@@ -25,7 +25,7 @@ struct HongguoLoginView: View {
     @State private var verifyingNow = false
 
     var body: some View {
-        DSSheet("红果短剧扫码登录", subtitle: "使用红果短剧 App 扫描下方二维码，同步本机观看进度") {
+        DSSheet("扫码同步登录", subtitle: "使用官方 App 扫描下方二维码，同步本机观看进度") {
             ScrollView {
                 VStack(spacing: 20) {
                     // QR card
@@ -95,7 +95,7 @@ struct HongguoLoginView: View {
                         if let qrImage {
                             Button {
                                 UIImageWriteToSavedPhotosAlbum(qrImage, nil, nil, nil)
-                                saveNotice = "已保存二维码到相册，请切到红果短剧 App 相册扫码并确认，切回后自动完成登录"
+                                saveNotice = "已保存二维码到相册，请切到官方 App 相册扫码并确认，切回后自动完成登录"
                             } label: { PillButtonLabel(title: "保存到相册", icon: "square.and.arrow.down", expand: true) }
                                 .buttonStyle(PressScale())
                         }
@@ -353,13 +353,13 @@ struct HongguoLoginView: View {
         if userInitiated && loggedInName == nil {
             switch pollResult {
             case .scanned:
-                saveNotice = "已检测到扫码，请在红果短剧 App 内点击「确认登录」后再切回"
+                saveNotice = "已检测到扫码，请在官方 App 内点击「确认登录」后再切回"
             case .expired:
                 saveNotice = "二维码已过期，请点击「刷新二维码」重新获取"
             case .confirmed:
-                saveNotice = "正在同步红果账号会话，请稍等 1–2 秒后再点一次"
+                saveNotice = "正在同步账号会话，请稍等 1–2 秒后再点一次"
             default:
-                saveNotice = "尚未检测到确认状态，请确认已在红果短剧 App 中点击「确认登录」"
+                saveNotice = "尚未检测到确认状态，请确认已在官方 App 中点击「确认登录」"
             }
         }
     }
@@ -380,10 +380,10 @@ struct HongguoLoginView: View {
     private var statusLabel: String {
         if loggedInName != nil { return "登录成功，正在返回…" }
         switch qrStatus {
-        case "scanned": return "已扫描，请在红果短剧 App 上确认登录"
+        case "scanned": return "已扫描，请在官方 App 上确认登录"
         case "expired": return "二维码已过期，请点击刷新"
-        case "ready": return "打开红果短剧 App 扫一扫"
-        default: return "正在连接红果短剧网页登录…"
+        case "ready": return "打开官方 App 扫一扫"
+        default: return "正在连接官方网页登录…"
         }
     }
 

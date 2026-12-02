@@ -1200,7 +1200,7 @@ struct HomeView: View {
                             }
 
                             if gate.homeFolders.isEmpty {
-                                Text("在首页长按任意片源标签，或点击右上角「新建文件夹」，即可像 Telegram 一样把片源归入顶栏分组。")
+                                Text("在首页长按任意片源标签，或点击右上角「新建文件夹」，即可把片源归入顶栏分组。")
                                     .font(.system(size: 12))
                                     .foregroundStyle(STVTheme.tertiary)
                             } else {
