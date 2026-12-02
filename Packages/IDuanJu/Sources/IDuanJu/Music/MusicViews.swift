@@ -107,7 +107,7 @@ struct MusicHomeView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(YMTheme.secondary(scheme))
                             .frame(width: 36, height: 36)
-                            .background(Circle().fill(YMTheme.fill(scheme)))
+                            .background(YMControlSurface(shape: Circle(), floating: true))
                     }
                     .buttonStyle(GlassPress())
                     .accessibilityLabel("音乐与音源设置")
@@ -376,22 +376,17 @@ struct MusicHomeView: View {
                     } label: {
                         Text(searching ? "搜…" : "搜索")
                             .font(.system(size: 12.5, weight: .bold))
-                            .foregroundStyle(scheme == .dark ? .black : .white)
+                            .foregroundStyle(YMTheme.fg(scheme))
                             .padding(.horizontal, 12)
                             .frame(height: 28)
-                            .background(Capsule().fill(YMTheme.fg(scheme)))
+                            .liquidGlassCapsule(tone: .regular, interactive: true)
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 14)
                 .frame(height: 44)
-                .background(Capsule().fill(YMTheme.fill(scheme)))
-                .overlay(
-                    Capsule().strokeBorder(
-                        YMTheme.dashBorder(scheme),
-                        style: StrokeStyle(lineWidth: 1.0, lineCap: .round, dash: [5.5, 3.8])
-                    )
-                )
+                // 与外面入口按钮同款真液态玻璃，不再用实心 YMTheme.fill + 虚线描边。
+                .background(YMControlSurface(shape: Capsule(style: .continuous), floating: true))
 
                 if !searchResults.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -437,10 +432,10 @@ struct MusicHomeView: View {
                             } label: {
                                 Text("插件管理")
                                     .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(scheme == .dark ? .black : .white)
+                                    .foregroundStyle(YMTheme.fg(scheme))
                                     .padding(.horizontal, 14)
                                     .frame(height: 36)
-                                    .background(Capsule().fill(YMTheme.fg(scheme)))
+                                    .liquidGlassCapsule(tone: .regular, interactive: true)
                             }
                             .buttonStyle(GlassPress())
                             Button {
@@ -451,7 +446,7 @@ struct MusicHomeView: View {
                                     .foregroundStyle(YMTheme.fg(scheme))
                                     .padding(.horizontal, 14)
                                     .frame(height: 36)
-                                    .background(Capsule().fill(YMTheme.fill(scheme)))
+                                    .liquidGlassCapsule(tone: .regular, interactive: true)
                             }
                             .buttonStyle(GlassPress())
                             Button {
@@ -462,7 +457,7 @@ struct MusicHomeView: View {
                                     .foregroundStyle(YMTheme.fg(scheme))
                                     .padding(.horizontal, 14)
                                     .frame(height: 36)
-                                    .background(Capsule().fill(YMTheme.fill(scheme)))
+                                    .liquidGlassCapsule(tone: .regular, interactive: true)
                             }
                             .buttonStyle(GlassPress())
                         }

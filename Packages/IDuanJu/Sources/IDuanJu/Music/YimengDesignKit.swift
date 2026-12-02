@@ -678,6 +678,9 @@ struct YMCoverImage: View {
 
     var body: some View {
         let img = loaded ?? YMCoverCache.shared.cached(url)
+        // 关键：先把内容锁进一个「无限大但可被外部 frame 约束」的容器再裁剪，
+        // 保证任何来源的封面（含加载失败时的占位图）都不会撑破调用方的固定尺寸、
+        // 不会盖住右侧歌名文字。加载成功与失败两条路径尺寸完全一致。
         Group {
             if let img {
                 Image(uiImage: img)
@@ -687,6 +690,7 @@ struct YMCoverImage: View {
                 placeholder
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .modifier(YMClipShapeModifier(corner: corner, isCircle: isCircle))
         .task(id: url) {

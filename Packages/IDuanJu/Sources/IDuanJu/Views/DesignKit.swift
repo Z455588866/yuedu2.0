@@ -329,13 +329,14 @@ struct SegmentedTabs<T: Hashable>: View {
         .background { thumb }
         .padding(3.5)
         .frame(height: 40)
-        .background(STVTheme.glass, in: Capsule())
-        .overlay(
-            Capsule().strokeBorder(
-                contrast == .increased ? STVTheme.secondary.opacity(0.5) : STVTheme.glassBorder,
-                style: StrokeStyle(lineWidth: 1.0, lineCap: .round, dash: [5, 3.5])
-            )
-        )
+        // 与外面入口按钮同款真液态玻璃（iOS 26 glassEffect），不再用 STVTheme.glass 假玻璃 + 虚线描边。
+        // 高对比度场景保留一圈描边保证可读，其余交给系统玻璃自带的高光边。
+        .liquidGlass(Capsule(style: .continuous), tone: .regular, interactive: true)
+        .overlay {
+            if contrast == .increased {
+                Capsule().strokeBorder(STVTheme.secondary.opacity(0.5), lineWidth: 1.0)
+            }
+        }
     }
 
     private var thumb: some View {
@@ -546,7 +547,19 @@ struct PillButtonLabel: View {
         .frame(maxWidth: expand ? .infinity : nil)
         .frame(height: h)
         .contentShape(Capsule())
-        if glass && !onGlass { label.liquidGlassCapsule(tone: .tinted(fill), interactive: true) } else { label.background(Capsule().fill(fill)) }
+        // 与外面入口按钮同款真玻璃：glass 显式开启、或 white/ink 这类浮在封面/内容上的按钮，
+        // 一律走系统液态玻璃；只有留在玻璃面板内部（onGlass）或纯 accent 主操作才用实色。
+        if onGlass {
+            label.background(Capsule().fill(fill))
+        } else if glass {
+            label.liquidGlassCapsule(tone: .tinted(fill), interactive: true)
+        } else if tone == .white || tone == .ink {
+            // 白/深墨按钮浮在封面等图片上：用对应色的 tinted 玻璃，既保持同款通透，
+            // 又给近黑文字足够对比（纯 clear 会看不清字）。
+            label.liquidGlassCapsule(tone: .tinted(fill), interactive: true)
+        } else {
+            label.background(Capsule().fill(fill))
+        }
     }
 }
 
@@ -565,7 +578,7 @@ struct PillButtonPlain: View {
         .padding(.horizontal, 18)
         .frame(maxWidth: expand ? .infinity : nil)
         .frame(height: height)
-        .background(Capsule().fill(STVTheme.glass))
+        .liquidGlassCapsule(tone: .regular, interactive: true)
         .contentShape(Capsule())
     }
 }
