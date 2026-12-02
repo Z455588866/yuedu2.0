@@ -315,6 +315,10 @@ enum PluginProvider {
         }
     }
 
+    static func content(_ id: String, chapter: PluginEpisode) async throws -> PluginChapterContent {
+        try await content(id, chapter: PluginChapter(id: chapter.id, name: chapter.name, index: chapter.index))
+    }
+
     static func content(_ id: String, chapter: PluginChapter) async throws -> PluginChapterContent {
         let r = try await PluginRuntime.call(id, "content", ["chapterId": chapter.id, "id": chapter.id])
         let o = (r as? [String: Any]) ?? [:]

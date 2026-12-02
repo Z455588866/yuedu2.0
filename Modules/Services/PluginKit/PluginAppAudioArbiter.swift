@@ -34,7 +34,7 @@ final class PluginAppAudioArbiter: ObservableObject {
     }
 
     static let shared = PluginAppAudioArbiter()
-    static let smartResumeThresholdSeconds: TimeInterval = 180
+    nonisolated static let smartResumeThresholdSeconds: TimeInterval = 180
     private static let policyKey = "plugin.music.resumePolicy"
 
     @Published var resumePolicy: PluginMusicResumePolicy {
@@ -46,7 +46,7 @@ final class PluginAppAudioArbiter: ObservableObject {
     @Published private(set) var musicInterruptedAt: Date?
     @Published private(set) var musicInterruptedBy: Owner?
 
-    private static let ownerLock = NSLock()
+    private nonisolated(unsafe) static let ownerLock = NSLock()
     private nonisolated(unsafe) static var _ownerSnapshot: Owner = .none
 
     nonisolated static var currentOwnerSnapshot: Owner {

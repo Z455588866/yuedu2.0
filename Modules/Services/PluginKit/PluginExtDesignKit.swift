@@ -42,4 +42,54 @@ extension View {
             self.onChange(of: value) { _ in action() }
         }
     }
+
+    // MARK: 其它照搬设计系统所需的跨版本兼容修饰符
+
+    @ViewBuilder
+    func compatSymbolReplace() -> some View {
+        if #available(iOS 17.0, *) {
+            self.contentTransition(.symbolEffect(.replace))
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func compatPresentationBackground<S: ShapeStyle>(_ style: S) -> some View {
+        if #available(iOS 16.4, *) {
+            self.presentationBackground(style)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func compatPresentationCornerRadius(_ radius: CGFloat?) -> some View {
+        if #available(iOS 16.4, *) {
+            self.presentationCornerRadius(radius)
+        } else {
+            self
+        }
+    }
+
+    @ViewBuilder
+    func compatScrollBounceBasedOnSize(axes: Axis.Set = [.vertical]) -> some View {
+        if #available(iOS 16.4, *) {
+            self.scrollBounceBehavior(.basedOnSize, axes: axes)
+        } else {
+            self
+        }
+    }
+
+    /// 检测 ScrollView 是否发生滚动（照搬 DesignKit 的 StatusFade 使用）。
+    @ViewBuilder
+    func compatOnScrolled(threshold: CGFloat = 4, action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            self.onScrollGeometryChange(for: Bool.self) {
+                $0.contentOffset.y + $0.contentInsets.top > threshold
+            } action: { _, v in action(v) }
+        } else {
+            self
+        }
+    }
 }

@@ -146,7 +146,7 @@ struct PluginDSOptionList<T: Hashable>: View {
                             }
                             .padding(.horizontal, 20).frame(minHeight: 54).contentShape(Rectangle())
                         }
-                        .buttonStyle(DSRowPress())
+                        .buttonStyle(PluginDSRowPress())
                         .accessibilityAddTraits(on ? .isSelected : [])
                         .id(o)
                         if o != options.last { Hairline().padding(.leading, 20) }
@@ -246,9 +246,9 @@ private struct PluginDSDialogCard<Extra: View>: View {
         let disabled = a.disabled()
         return Button { finish(a) } label: {
             Text(a.title).dsFont(16, a.role == .cancel ? .medium : .semibold).lineLimit(1).minimumScaleFactor(0.8)
-                .foregroundStyle(a.role == .primary ? PluginSTVTheme.onAccent : a.role == .destructive ? DSTone.danger : PluginSTVTheme.text)
+                .foregroundStyle(a.role == .primary ? PluginSTVTheme.onAccent : a.role == .destructive ? PluginDSTone.danger : PluginSTVTheme.text)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(a.role == .primary ? PluginSTVTheme.accent : a.role == .destructive ? DSTone.dangerSoft : PluginSTVTheme.glass, in: Capsule())
+                .background(a.role == .primary ? PluginSTVTheme.accent : a.role == .destructive ? PluginPluginDSTone.dangerSoft : PluginSTVTheme.glass, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScale(scale: 0.97))

@@ -388,8 +388,10 @@ enum PluginMusicFXTap {
         return ["atmos", "dolby", "eac3", "ec3", "ac3", "dts", "truehd"].contains { lower.contains($0) }
     }
 
+    @MainActor
     static func makeMix(for item: AVPlayerItem) async -> AVAudioMix? {
-        guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first else { return nil }
+        guard let asset: AVAsset = item.asset,
+              let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
             clientInfo: nil,

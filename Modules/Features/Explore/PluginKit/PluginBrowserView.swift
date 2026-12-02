@@ -277,7 +277,7 @@ struct PluginDetailView2: View {
     @State private var loading = true
     @State private var chapterReader: ChapterReaderRoute?
 
-    struct ChapterReaderRoute: Identifiable {
+    struct ChapterReaderRoute: Identifiable, Hashable {
         let id = UUID()
         let media: PluginMedia
         let chapters: [PluginEpisode]
@@ -357,7 +357,7 @@ struct PluginDetailView2: View {
         guard let d = detail else { return }
         // 小说：进入章节阅读页，而不是视频播放器。
         if PluginProvider.type(of: pluginID) == .novel {
-            chapterReader = (d.item, d.lines[selectedLine])
+            chapterReader = ChapterReaderRoute(media: d.item, chapters: d.lines[selectedLine])
             return
         }
         do {

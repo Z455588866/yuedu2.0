@@ -493,7 +493,7 @@ struct PluginSearchField: View {
         let glass: Bool
         func body(content: Content) -> some View {
             if glass {
-                content.background(YMControlSurface(shape: Capsule(style: .continuous), floating: true))
+                content.background(PluginYMControlSurface(shape: Capsule(style: .continuous), floating: true))
             } else {
                 content
                     .background(PluginSTVTheme.glass, in: Capsule())

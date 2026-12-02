@@ -880,7 +880,7 @@ final class PluginMusicStore: ObservableObject {
         defer { syncingCloudPlaylists = false }
         var fetched: [PluginExtMusicPlaylist] = []
         for rec in loggedInPlugins {
-            let list = await JSMusicProvider(pluginID: rec.id).accountPlaylists()
+            let list = await PluginJSMusicProvider(pluginID: rec.id).accountPlaylists()
             fetched.append(contentsOf: list)
         }
         if !fetched.isEmpty {

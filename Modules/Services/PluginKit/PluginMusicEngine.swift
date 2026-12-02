@@ -424,7 +424,10 @@ final class PluginMusicEngine: ObservableObject {
 
     private func onTime(_ t: Double) {
         currentTime = t
-        if let item = player?.currentItem, let d = item.duration.seconds, d.isFinite, d > 0 { duration = d }
+        if let item = player?.currentItem {
+            let d = item.duration.seconds
+            if d.isFinite, d > 0 { duration = d }
+        }
         updateActiveLyric()
         updateNowPlaying()
     }
