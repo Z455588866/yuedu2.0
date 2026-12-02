@@ -673,7 +673,7 @@ struct PluginDetailView: View {
                         .textSelection(.enabled)
                 }
             }
-            logActionButtons()
+            logActionButtons
         }
     }
 
@@ -682,7 +682,9 @@ struct PluginDetailView: View {
             Button(localized("刷新日志")) { logs = PluginLog.lines(pluginID) }
             Spacer()
             Button(localized("复制全部")) { UIPasteboard.general.string = logs.joined(separator: "\n") }
-            Button(role: .destructive, localized("清空")) { PluginLog.clear(pluginID); logs = [] }
+            Button(role: .destructive) { PluginLog.clear(pluginID); logs = [] } label: {
+                Text(localized("清空"))
+            }
         }
     }
 
