@@ -613,7 +613,7 @@ struct PluginYMQualityBadge: View {
     }
 }
 
-private final class YMCoverCache {
+private final class YMCoverCache: @unchecked Sendable {
     static let shared = YMCoverCache()
     private let cache: NSCache<NSString, UIImage> = {
         let c = NSCache<NSString, UIImage>()
