@@ -27,9 +27,8 @@ let package = Package(
                 .product(name: "TDLibKit", package: "TDLibKit"),
             ],
             path: "Sources/IDuanJu",
-            cSettings: [
-                .headerSearchPath("$(SDKROOT)/usr/include/libxml2"),
-            ],
+            // libxml2 由 iOS SDK 自带 module map 提供（import libxml2 直接可用），
+            // 无需 headerSearchPath；SDKROOT 宏在 SwiftPM 中非法，曾导致依赖解析失败。
             swiftSettings: [
                 .define("IDUANJU_MODULE"),
             ]
