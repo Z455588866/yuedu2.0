@@ -291,11 +291,8 @@ struct YMDockSurface<S: InsettableShape>: View {
         ZStack {
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
-                Color.clear
-                    .glassEffect(.clear, in: shape)
-                    .overlay(
-                        shape.fill(scheme == .dark ? Color(red: 0.055, green: 0.055, blue: 0.068).opacity(0.76) : Color(red: 0.98, green: 0.975, blue: 0.96).opacity(0.92))
-                    )
+                // 宿主要求：与外边入口按钮一致的系统原生真玻璃，无任何实色叠加，彻底透明。
+                Color.clear.glassEffect(.regular.interactive(), in: shape)
             } else {
                 shape.fill(.ultraThinMaterial)
                     .overlay(shape.fill(scheme == .dark ? Color(red: 0.05, green: 0.05, blue: 0.06).opacity(0.74) : Color(red: 0.98, green: 0.975, blue: 0.96).opacity(0.90)))
@@ -327,25 +324,42 @@ struct YMControlSurface<S: InsettableShape>: View {
 
     var body: some View {
         ZStack {
-            if onMedia {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                // 宿主要求：与外边入口按钮一致的系统原生真玻璃，无实色叠加，彻底透明。
+                // onMedia（封面/视频上）用 clear，其余用 regular.interactive 与外边按钮同款。
+                let glass: Glass = onMedia ? Glass.clear.interactive() : Glass.regular.interactive()
+                Color.clear.glassEffect(glass, in: shape)
+            } else if onMedia {
                 if !reduceTransparency {
-                    shape.fill(.ultraThinMaterial)
-                        .environment(\.colorScheme, .dark)
+                    shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
                 }
                 shape.fill(Color(red: 0.045, green: 0.045, blue: 0.058).opacity(reduceTransparency ? 0.86 : 0.56))
             } else if floating {
                 if !reduceTransparency {
-                    shape.fill(.ultraThinMaterial)
-                        .environment(\.colorScheme, isDark ? .dark : .light)
+                    shape.fill(.ultraThinMaterial).environment(\.colorScheme, isDark ? .dark : .light)
                 }
-                shape.fill(
-                    isDark
-                        ? Color(red: 0.072, green: 0.072, blue: 0.088).opacity(reduceTransparency ? 0.96 : 0.84)
-                        : Color(red: 0.992, green: 0.988, blue: 0.980).opacity(reduceTransparency ? 0.98 : 0.90)
-                )
+                shape.fill(isDark ? Color(red: 0.072, green: 0.072, blue: 0.088).opacity(reduceTransparency ? 0.96 : 0.84)
+                                  : Color(red: 0.992, green: 0.988, blue: 0.980).opacity(reduceTransparency ? 0.98 : 0.90))
             } else {
                 shape.fill(STVTheme.card)
             }
+            #else
+            if onMedia {
+                if !reduceTransparency {
+                    shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                }
+                shape.fill(Color(red: 0.045, green: 0.045, blue: 0.058).opacity(reduceTransparency ? 0.86 : 0.56))
+            } else if floating {
+                if !reduceTransparency {
+                    shape.fill(.ultraThinMaterial).environment(\.colorScheme, isDark ? .dark : .light)
+                }
+                shape.fill(isDark ? Color(red: 0.072, green: 0.072, blue: 0.088).opacity(reduceTransparency ? 0.96 : 0.84)
+                                  : Color(red: 0.992, green: 0.988, blue: 0.980).opacity(reduceTransparency ? 0.98 : 0.90))
+            } else {
+                shape.fill(STVTheme.card)
+            }
+            #endif
             shape.strokeBorder(
                 onMedia
                     ? Color.white.opacity(0.22)

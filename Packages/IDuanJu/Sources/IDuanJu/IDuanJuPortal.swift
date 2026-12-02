@@ -13,25 +13,54 @@ import SwiftUI
 // 小说 / 漫画 UI 不在本模块入口暴露：整包的 RootTabView（含小说 tab）不会被 present，
 // 这里只挂找剧 HomeView 与音乐 MusicHomeView，故小说漫画页面不会出现。
 
+/// i短剧 原版在 `STVApp.init()` / `.task` 里做的 App 级启动。作为嵌入模块时宿主不会执行这些，
+/// 故在此补回，保证插件 / 站点反爬 / cookie / 同步等全部功能与独立 App 一致。
+public enum IDuanJuBootstrap {
+    nonisolated(unsafe) private static var installed = false
+    @MainActor private static var warmedUp = false
+
+    /// 同步部分：必须在任何站点网络请求之前注册 CF 反爬 hook。只执行一次。
+    /// 只做闭包赋值（线程安全），不碰 MainActor 状态，可从任意线程调用。
+    public static func installIfNeeded() {
+        guard !installed else { return }
+        installed = true
+        CFSolver.install()
+    }
+
+    /// 异步部分（主线程）：触发插件 / 采集站索引、恢复站点 cookie、WebDAV 同步与自动备份。
+    /// 对应原 STVApp 的 `init` 预加载 + `.task` + `didEnterBackground` 逻辑。只执行一次。
+    @MainActor public static func warmUp() async {
+        guard !warmedUp else { return }
+        warmedUp = true
+        _ = CMSStore.shared
+        _ = PluginStore.shared
+        await CFCookies.restoreFromWebKit()
+        await WebDAVSync.shared.autoSyncIfNeeded()
+        await AppBackup.writeAutoBackupIfNeeded()
+    }
+}
+
 /// i短剧「找剧」首页（红果 / 黄果 / 站点 / 插件聚合）。挂在宿主 NavigationStack 内使用。
 public struct IDuanJuDramaPortal: View {
-    public init() {}
+    public init() { IDuanJuBootstrap.installIfNeeded() }
 
     public var body: some View {
         HomeView()
             .tint(STVTheme.accent)
             .routes()
+            .task { await IDuanJuBootstrap.warmUp() }
     }
 }
 
 /// i短剧「音乐」首页（发现 / 排行 / 典藏 / 曲库）。挂在宿主 NavigationStack 内使用。
 public struct IDuanJuMusicPortal: View {
-    public init() {}
+    public init() { IDuanJuBootstrap.installIfNeeded() }
 
     public var body: some View {
         MusicHomeView(isRootTab: false)
             .tint(STVTheme.accent)
             .routes()
+            .task { await IDuanJuBootstrap.warmUp() }
     }
 }
 

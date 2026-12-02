@@ -133,10 +133,22 @@ struct ReaderMusicMiniBar: View {
             .padding(.horizontal, 10)
             .frame(height: 44)
             .background(
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Capsule().fill(Color.black.opacity(0.50)))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.7))
+                Group {
+                    #if compiler(>=6.2)
+                    if #available(iOS 26.0, *) {
+                        // 宿主要求：与外边入口按钮一致的系统原生真玻璃，无实色叠加，彻底透明。
+                        Color.clear.glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
+                    } else {
+                        Capsule().fill(.ultraThinMaterial)
+                            .overlay(Capsule().fill(Color.black.opacity(0.50)))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.7))
+                    }
+                    #else
+                    Capsule().fill(.ultraThinMaterial)
+                        .overlay(Capsule().fill(Color.black.opacity(0.50)))
+                        .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.7))
+                    #endif
+                }
             )
             .padding(.horizontal, 18)
         }
