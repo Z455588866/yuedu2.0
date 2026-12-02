@@ -13,7 +13,6 @@ struct TVBoxProvider: SiteProvider {
 
     private func gate() async throws {
         await TVBoxStore.shared.ready()
-        if TVBoxStore.isAdult(uid), !(await MainActor.run { SourceGate.shared.unlocked }) { throw TVBoxError("成人站点已隐藏") }
     }
 
     private func last<T>(_ s: AsyncThrowingStream<Snapshot<T>, Error>) async throws -> T {

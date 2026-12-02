@@ -37,7 +37,7 @@ struct CMSCollectionView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(site.name).font(DSFont.subheadline)
-                                    if site.adult { Text("18+").font(DSFont.caption2).foregroundStyle(.red) }
+                                    if site.adult { Text("限制级").font(DSFont.caption2).foregroundStyle(.red) }
                                 }
                                 Text(site.api).font(DSFont.caption2).foregroundStyle(DSColor.textSecondary)
                                     .lineLimit(1)
@@ -53,7 +53,7 @@ struct CMSCollectionView: View {
                                       systemImage: "speedometer")
                             }.disabled(testing.contains(site.key))
                             Button { store.setAdult(site.key, !site.adult) } label: {
-                                Label(site.adult ? localized("取消成人标记") : localized("标记成人"),
+                                Label(site.adult ? localized("取消分级标记") : localized("标记为限制级"),
                                       systemImage: "exclamationmark.shield")
                             }
                         }.font(DSFont.caption)

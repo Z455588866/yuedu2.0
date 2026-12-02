@@ -92,7 +92,7 @@ struct SourcesView: View {
                     .compatOnChange(of: bufferMB) { v in BufferSettings.megabytes = v }
             }
             .dsRow(vertical: 14)
-            DSToggleRow("去广告", isOn: Binding(get: { adStrip }, set: { adStrip = $0; HLSAdFilter.enabled = $0 }), icon: "nosign",
+            DSToggleRow("跳过插入分片", isOn: Binding(get: { adStrip }, set: { adStrip = $0; HLSAdFilter.enabled = $0 }), icon: "nosign",
                         subtitle: "去掉 HLS 片源里插播的广告片段（adjump、异域名短片段、AES 片源中的明文短片段、重复片段）；不会整段丢弃正片的分段标记")
                 .accessibilityIdentifier("settings.adstrip")
             VStack(alignment: .leading, spacing: 12) {

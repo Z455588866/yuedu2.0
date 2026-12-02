@@ -190,7 +190,8 @@ struct TVBoxConfig: Equatable {
         return c
     }
 
-    private static let adult = TVBoxRegex("🔞|18\\+|18禁|成人|情色|\\bporn\\b", .caseInsensitive)
+    /// 配置里的分级标记（用于把限制级站点从列表里过滤掉，不是内容来源）。
+    private static let adult = TVBoxRegex("限制级|分级", .caseInsensitive)
 
     private static func timeout(_ v: Any?) -> Int {
         let t = Int(J.int64(v))

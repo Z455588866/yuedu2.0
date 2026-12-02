@@ -55,7 +55,7 @@ struct PluginSubscriptionDetailView: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text(entry.name).font(DSFont.subheadline)
-                                    if entry.adult == true { Text("18+").font(DSFont.caption2).foregroundStyle(.red) }
+                                    if entry.adult == true { Text("限制级").font(DSFont.caption2).foregroundStyle(.red) }
                                 }
                                 if let v = entry.version { Text("v\(v)").font(DSFont.caption2).foregroundStyle(DSColor.textSecondary) }
                             }

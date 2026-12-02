@@ -1,6 +1,6 @@
 import Foundation
 
-/// 「去广告」: removes inserted ad segments from an HLS **media** playlist.
+/// 「跳过插入分片」: removes inserted ad segments from an HLS **media** playlist.
 ///
 /// Rules (from source research; never a blanket DISCONTINUITY drop — 如意 cuts every 5 segments):
 /// 1. a segment whose URI contains `adjump` (暴风 `/video/adjump/`);
