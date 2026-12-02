@@ -101,8 +101,13 @@ public struct IDuanJuMusicPortal: View {
 /// 独立 App 里这两者由 RootTabView 挂载；嵌入模式必须显式挂，否则「只出声、看不见播放器」。
 public struct IDuanJuMusicSurface: ViewModifier {
     @ObservedObject private var player = MusicPlayerEngine.shared
+    /// 迷你条距离安全区底部的间距。宿主底部有 Tab 栏（约 49pt）时必须让它让开，
+    /// 否则整条会压住「首页 / 书架 / 设置」这些按键（2026-12-03 反馈）。
+    private let bottomInset: CGFloat
 
-    public init() {}
+    public init(bottomInset: CGFloat = 58) {
+        self.bottomInset = bottomInset
+    }
 
     public func body(content: Content) -> some View {
         content
@@ -110,7 +115,7 @@ public struct IDuanJuMusicSurface: ViewModifier {
                 if player.shouldShowGlobalMiniBar {
                     MusicMiniPlayerBar()
                         .padding(.horizontal, 14)
-                        .padding(.bottom, 10)
+                        .padding(.bottom, bottomInset)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }

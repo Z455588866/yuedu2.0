@@ -1,88 +1,175 @@
 import SwiftUI
+import UIKit
 
-// MARK: - Floating Global Mini Player Bar (above iDuanJu 4-Tab) & Slim Reader Menu Bar (44pt)
-
-/// 54pt circular-art optical liquid-glass MiniPlayer floating 10pt above iDuanJu's 4-Tab bar (or bottom-right on iPad).
+/// 54pt circular-art optical liquid-glass MiniPlayer floating above iDuanJu's Tab bar (or bottom-right on iPad).
+///
+/// 交互（2026-12-03 宿主反馈）：
+/// - 整条可左右拖动跟手；拖出 80pt 松手即收成右下角小胶囊（缩小 / 收起）。
+/// - 小胶囊点一下展开回长条，长按直接关掉。
+/// - 长按长条背景 0.55s 关闭迷你条（音乐继续播，可从播放页恢复）。
+/// - 播放 / 切歌按钮各有 40×40 命中区；拖动手势只挂在背景层，避免父手势吃掉按钮点击。
 struct MusicMiniPlayerBar: View {
     @ObservedObject private var player = MusicPlayerEngine.shared
     @Environment(\.colorScheme) private var scheme
+    /// 拖动跟手位移。
     @State private var dragX: CGFloat = 0
+    /// true = 收起成右下角小胶囊。
+    @State private var collapsed = false
 
     var body: some View {
-        if let track = player.currentTrack, !player.miniBarDismissed {
-            HStack(spacing: 10) {
-                Button {
-                    player.showFullPlayer = true
-                } label: {
-                    HStack(spacing: 10) {
-                        ZStack(alignment: .bottomTrailing) {
-                            YMCoverImage(url: track.coverURL, isCircle: true)
-                                .frame(width: 40, height: 40)
-                                .overlay(Circle().stroke(Color.white.opacity(0.24), lineWidth: 1.2))
-                            if player.isPlaying {
-                                Circle()
-                                    .fill(YMTheme.lime)
-                                    .frame(width: 8, height: 8)
-                                    .overlay(Circle().stroke(YMTheme.base(scheme), lineWidth: 1.5))
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(track.title)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(YMTheme.fg(scheme))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Text("\(track.artist) · \(track.sourceDisplayLabel)")
-                                .font(.system(size: 11))
-                                .foregroundStyle(YMTheme.secondary(scheme))
-                                .lineLimit(1)
-                        }
+        Group {
+            if let track = player.currentTrack, !player.miniBarDismissed {
+                if collapsed {
+                    collapsedBar(track)
+                } else {
+                    fullBar(track)
+                }
+            }
+        }
+        .animation(.spring(response: 0.32, dampingFraction: 0.84), value: collapsed)
+    }
+
+    // MARK: 完整条
+
+    private func fullBar(_ track: MusicTrack) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                player.showFullPlayer = true
+            } label: {
+                HStack(spacing: 10) {
+                    artwork(track, side: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(track.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(YMTheme.fg(scheme))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text("\(track.artist) · \(track.sourceDisplayLabel)")
+                            .font(.system(size: 11))
+                            .foregroundStyle(YMTheme.secondary(scheme))
+                            .lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-
-                if player.isLoading {
-                    ProgressView().scaleEffect(0.8).tint(YMTheme.accent(scheme)).frame(width: 32, height: 32)
-                } else {
-                    Button { player.togglePlayPause() } label: {
-                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(YMTheme.fg(scheme))
-                            .frame(width: 34, height: 34)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Button { player.nextTrack() } label: {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(YMTheme.fg(scheme).opacity(0.85))
-                        .frame(width: 30, height: 30)
-                }
-                .buttonStyle(.plain)
+                .contentShape(Rectangle())
             }
-            .padding(.leading, 8)
-            .padding(.trailing, 12)
-            .frame(height: 54)
-            .background(YMDockSurface(shape: Capsule(style: .continuous)))
-            .offset(x: dragX)
-            .gesture(
-                DragGesture(minimumDistance: 16)
-                    .onChanged { v in
-                        if v.translation.width < 0 { dragX = v.translation.width }
-                    }
-                    .onEnded { v in
-                        if v.translation.width < -90 {
-                            withAnimation(.easeOut(duration: 0.2)) { player.dismissMiniBar() }
-                            dragX = 0
-                        } else {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { dragX = 0 }
-                        }
-                    }
-            )
+            .buttonStyle(.plain)
+
+            if player.isLoading {
+                ProgressView()
+                    .scaleEffect(0.8)
+                    .tint(YMTheme.accent(scheme))
+                    .frame(width: 40, height: 40)
+            } else {
+                Button { player.togglePlayPause() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(YMTheme.fg(scheme))
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("music_mini_play_pause")
+            }
+
+            Button { player.nextTrack() } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(YMTheme.fg(scheme).opacity(0.85))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("music_mini_next")
         }
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .frame(height: 54)
+        .background {
+            // 手势只挂在背景层：按钮在上层，点击不会被拖动/长按吃掉。
+            YMDockSurface(shape: Capsule(style: .continuous))
+                .contentShape(Capsule(style: .continuous))
+                .gesture(dragGesture)
+                .onLongPressGesture(minimumDuration: 0.55) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    player.dismissMiniBar()
+                }
+        }
+        .offset(x: dragX)
+    }
+
+    // MARK: 收起态小胶囊
+
+    private func collapsedBar(_ track: MusicTrack) -> some View {
+        HStack(spacing: 2) {
+            Button {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) { collapsed = false }
+            } label: {
+                artwork(track, side: 30)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("展开播放条")
+
+            Button { player.togglePlayPause() } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(YMTheme.fg(scheme))
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("music_mini_collapsed_play_pause")
+        }
+        .padding(.horizontal, 4)
+        .frame(height: 42)
+        .background {
+            YMDockSurface(shape: Capsule(style: .continuous))
+                .contentShape(Capsule(style: .continuous))
+                .onLongPressGesture(minimumDuration: 0.55) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    player.dismissMiniBar()
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    // MARK: 组件
+
+    private func artwork(_ track: MusicTrack, side: CGFloat) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            YMCoverImage(url: track.coverURL, isCircle: true)
+                .frame(width: side, height: side)
+                .overlay(Circle().stroke(Color.white.opacity(0.24), lineWidth: 1.2))
+            if player.isPlaying {
+                Circle()
+                    .fill(YMTheme.lime)
+                    .frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(YMTheme.base(scheme), lineWidth: 1.5))
+            }
+        }
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 8)
+            .onChanged { value in
+                // 跟手，但限制在 ±160pt 内，避免拖出屏幕。
+                dragX = max(-160, min(160, value.translation.width))
+            }
+            .onEnded { value in
+                if abs(value.translation.width) > 80 {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        collapsed = true
+                        dragX = 0
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                        dragX = 0
+                    }
+                }
+            }
     }
 }
 
