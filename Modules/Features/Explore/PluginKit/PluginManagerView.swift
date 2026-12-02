@@ -530,13 +530,7 @@ struct PluginDetailView: View {
                         LabeledContent(localized("源文件"), value: rec.manifest.entry)
                     }
                     capabilitiesSection(rec)
-                    if let settings = rec.manifest.settings, !settings.isEmpty {
-                        Section(localized("设置")) {
-                            ForEach(settings) { setting in
-                                PluginSettingRow(pluginID: pluginID, setting: setting, value: rec.settings[setting.key] ?? setting.default ?? "")
-                            }
-                        }
-                    }
+                    settingsSection(rec)
                     Section {
                         ForEach(rec.manifest.httpDomains, id: \.self) { Text($0).font(DSFont.caption) }
                         ForEach(rec.extraDomains, id: \.self) { domain in
@@ -643,6 +637,18 @@ struct PluginDetailView: View {
                 Text("已导出: " + exported.joined(separator: ", "))
                     .font(DSFont.caption2)
                     .foregroundStyle(DSColor.textSecondary)
+            }
+        }
+    }
+
+    /// 拆出「设置」Section，避免整个 Form 的 ViewBuilder 类型检查链过长导致编译超时。
+    @ViewBuilder
+    private func settingsSection(_ rec: InstalledPlugin) -> some View {
+        if let settings = rec.manifest.settings, !settings.isEmpty {
+            Section(localized("设置")) {
+                ForEach(settings) { setting in
+                    PluginSettingRow(pluginID: pluginID, setting: setting, value: rec.settings[setting.key] ?? setting.default ?? "")
+                }
             }
         }
     }
