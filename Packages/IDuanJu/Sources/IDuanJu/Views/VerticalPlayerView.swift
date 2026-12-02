@@ -655,6 +655,7 @@ struct PlayerScreen: View {
                 },
                 seekEnabled: !co.isLive && !locked && co.duration > 0,
                 currentFraction: { co.duration > 0 ? co.clock.sample.time / co.duration : 0 },
+                duration: co.duration,
                 onPinchFill: { fill in
                     guard fill != fillScreen else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { fillScreen = fill }
@@ -1699,6 +1700,8 @@ struct PlayerTouchCatcher: UIViewRepresentable {
     var seekEnabled = false
     /// 读取当前播放比例（0...1），作为横向拖动的起点。
     var currentFraction: () -> Double = { 0 }
+    /// 当前视频总时长（秒），用于把横向位移换算成时间：短片全宽=全时长，长片按比例。
+    var duration: Double = 0
     /// Pinch out → fill the screen, pinch in → fit (true = fill).
     var onPinchFill: (Bool) -> Void = { _ in }
 
@@ -1731,6 +1734,7 @@ struct PlayerTouchCatcher: UIViewRepresentable {
         c.onSeekEnded = onSeekEnded
         c.seekEnabled = seekEnabled
         c.currentFraction = currentFraction
+        c.duration = duration
         c.onPinchFill = onPinchFill
         c.pinch.isEnabled = playbackReady && !locked && !speedMode
         // While speed HUD is up, keep catcher receiving the finger; chrome is hit-disabled.
@@ -1762,6 +1766,10 @@ struct PlayerTouchCatcher: UIViewRepresentable {
         var onSeekEnded: (Bool) -> Void = { _ in }
         var seekEnabled = false
         var currentFraction: () -> Double = { 0 }
+        var duration: Double = 0
+        /// 本次拖动是否已判定方向（横向=进度 / 竖向=音量亮度）。判定前不派发任何调整。
+        private var panDecided = false
+        private var panStartPoint: CGPoint = .zero
         var onPinchFill: (Bool) -> Void = { _ in }
         let pinch = UIPinchGestureRecognizer()
         let tap = UITapGestureRecognizer()
@@ -1878,30 +1886,44 @@ struct PlayerTouchCatcher: UIViewRepresentable {
 
         @objc private func handleAdjust(_ g: UIPanGestureRecognizer) {
             guard let view else { return }
+            let w = max(1, view.bounds.width)
+            let h = max(1, view.bounds.height)
             switch g.state {
             case .began:
-                adjustSide = Coordinator.side(g, in: view, landscape: landscape)
+                // 不在开始时定方向：先记起点，等首次移动判定，避免边缘竖滑被误判成进度。
+                panDecided = false
+                panStartPoint = g.location(in: view)
+                adjustSide = nil
                 isSeeking = false
-                if let s = adjustSide { onAdjustBegan(s) }
             case .changed:
                 let t = g.translation(in: view)
-                // 首次有效移动判定方向：横向且允许 seek → 进度拖动；否则维持竖向音量/亮度。
-                if adjustSide == nil && !isSeeking && seekEnabled,
-                   abs(t.x) > 10, abs(t.x) > abs(t.y) * 1.2 {
-                    isSeeking = true
-                    seekStartFraction = currentFraction()
-                    seekCurrentFraction = seekStartFraction
-                    onSeekBegan()
+                if !panDecided {
+                    guard abs(t.x) > 8 || abs(t.y) > 8 else { return }
+                    panDecided = true
+                    // 与宿主播放器一致：横向主导就是进度，全屏任意位置都生效。
+                    if seekEnabled, abs(t.x) >= abs(t.y) {
+                        isSeeking = true
+                        seekStartFraction = currentFraction()
+                        seekCurrentFraction = seekStartFraction
+                        onSeekBegan()
+                    } else {
+                        adjustSide = PlayerAdjuster.zone(
+                            x: panStartPoint.x, width: w, landscape: landscape, edge: view.edgeBackWidth
+                        )
+                        if let s = adjustSide { onAdjustBegan(s) }
+                    }
                 }
                 if isSeeking {
-                    let w = max(1, view.bounds.width)
-                    // 全宽约 70% 对应整段时长，长按横向拖动即按比例预览。
-                    let delta = Double(t.x / (w * 0.7))
+                    // 沿用宿主播放器的换算：整段时长内全宽对应 `secondsPerWidth` 秒，
+                    // 短片一屏走完全片，长片按比例，手感与原始播放器一致。
+                    let span = max(1, duration)
+                    let secondsPerWidth = min(span, max(60, span * 0.35))
+                    let delta = Double(t.x / w) * (secondsPerWidth / span)
                     let f = min(1, max(0, seekStartFraction + delta))
                     seekCurrentFraction = f
                     onSeekChanged(f)
                 } else if let s = adjustSide {
-                    let usable = max(200, view.bounds.height * 0.75)
+                    let usable = max(200, h * 0.75)
                     onAdjustChanged(s, Double(-t.y / usable))
                 }
             case .ended, .cancelled, .failed:
@@ -1913,6 +1935,7 @@ struct PlayerTouchCatcher: UIViewRepresentable {
                     onAdjustEnded()
                 }
                 adjustSide = nil
+                panDecided = false
             default: break
             }
         }
@@ -1949,13 +1972,15 @@ struct PlayerTouchCatcher: UIViewRepresentable {
             if gestureRecognizer === adjustPan, let pan = gestureRecognizer as? UIPanGestureRecognizer {
                 guard !speedMode else { return false }
                 let v = pan.velocity(in: view)
+                // 横向主导 → 进度拖动，全屏任意位置（含左右边缘）都生效，与宿主播放器一致。
+                if seekEnabled, abs(v.x) > abs(v.y) { return true }
                 let side = Coordinator.side(pan, in: view, landscape: landscape)
                 if side != nil {
-                    // 边缘：竖向主导归音量/亮度（保持原行为），横向不抢占。
+                    // 边缘竖滑：音量 / 亮度（保持原行为）。
                     return abs(v.y) > abs(v.x) * 1.2
                 }
-                // 中间：原本完全让给竖向分页；横向主导时用于进度拖动。
-                return seekEnabled && abs(v.x) > abs(v.y) * 1.2
+                // 中间竖滑：让给竖向分页。
+                return false
             }
             return true
         }
