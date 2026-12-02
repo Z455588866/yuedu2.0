@@ -390,8 +390,8 @@ enum PluginMusicFXTap {
 
     @MainActor
     static func makeMix(for item: AVPlayerItem) async -> AVAudioMix? {
-        guard let asset: AVAsset = item.asset,
-              let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
+        let asset = item.asset
+        guard let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
             clientInfo: nil,

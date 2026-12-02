@@ -29,7 +29,7 @@ private struct PluginDSKitFont: ViewModifier {
 }
 
 extension View {    func dsFont(_ size: CGFloat, _ weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> some View {
-        modifier(DSFont(size, weight, style))
+        modifier(PluginDSKitFont(size, weight, style))
     }
 }
 
@@ -459,3 +459,38 @@ struct LiquidCircleGround: ViewModifier {
     }
 }
 
+
+
+// MARK: - dsCard (DesignKit DSCardGround)
+
+private struct DSCardGround: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.onGlass) private var onGlass
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content.background {
+            // The shadow is part of the static ground shape. A `.shadow` on the live content made every card an
+            // offscreen pass per frame while scrolling, in dark mode too (where it is fully transparent).
+            if onGlass {
+                // Inside a glass sheet a card is only a quiet fill, so the sheet stays one piece of glass.
+                shape.fill(STVTheme.glass)
+            } else if scheme == .light {
+                shape.fill(STVTheme.card.shadow(.drop(color: STVTheme.shadowSoft, radius: 14, y: 10)))
+            } else {
+                shape.fill(STVTheme.card)
+            }
+            if !onGlass || contrast == .increased {
+                shape.strokeBorder(
+                    contrast == .increased ? STVTheme.secondary.opacity(0.5) : STVTheme.cardBorder,
+                    style: StrokeStyle(lineWidth: 1.15, lineCap: .round, dash: [6, 4])
+                )
+            }
+        }
+    }
+}
+
+extension View {
+    func dsCard(_ radius: CGFloat = 20) -> some View { modifier(DSCardGround(radius: radius)) }
+}

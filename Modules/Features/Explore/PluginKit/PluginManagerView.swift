@@ -530,7 +530,10 @@ struct PluginDetailView: View {
                         LabeledContent(localized("源文件"), value: rec.manifest.entry)
                     }
                     Section(localized("能力")) {
-                        ForEach(rec.manifest.capabilities, id: \.self) { Text($0).font(DSFont.caption) }
+                        ForEach(Array(rec.manifest.capabilities), id: \.self) { cap in
+                            Text(cap)
+                                .font(DSFont.caption)
+                        }
                         if let exported = rec.exported, !exported.isEmpty {
                             Text("已导出: " + exported.joined(separator: ", "))
                                 .font(DSFont.caption2).foregroundStyle(DSColor.textSecondary)

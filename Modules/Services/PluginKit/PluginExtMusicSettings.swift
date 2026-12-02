@@ -231,41 +231,7 @@ struct PluginExtMusicSettingsView: View {
                     sectionTitle("全局首选播放音质", subtitle: "按已安装音乐插件、洛雪音源与个人 NAS 实际支持档位自动匹配")
                     VStack(spacing: 8) {
                         ForEach(PluginMusicAudioQuality.allCases) { q in
-                            let selected = store.settings.preferredQuality == q
-                            Button {
-                                PluginMusicEngine.shared.switchQuality(to: q)
-                                showToast("默认音质已设为 \(q.label)")
-                            } label: {
-                                HStack(spacing: 12) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack(spacing: 6) {
-                                            Text(q.label)
-                                                .font(.system(size: 14.5, weight: .bold))
-                                                .foregroundStyle(selected ? PluginYMTheme.accent(scheme) : PluginYMTheme.fg(scheme))
-                                            if q == .hires || q == .lossless {
-                                                Text(q == .hires ? "HR" : "SQ")
-                                                    .font(.system(size: 9.5, weight: .black))
-                                                    .foregroundStyle(scheme == .dark ? .black : .white)
-                                                    .padding(.horizontal, 5)
-                                                    .padding(.vertical, 1.5)
-                                                    .background(Capsule().fill(PluginYMTheme.accent(scheme)))
-                                            }
-                                        }
-                                        Text(q.detail)
-                                            .font(.system(size: 11.5))
-                                            .foregroundStyle(PluginYMTheme.secondary(scheme))
-                                    }
-                                    Spacer()
-                                    if selected {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .font(.system(size: 18))
-                                            .foregroundStyle(PluginYMTheme.accent(scheme))
-                                    }
-                                }
-                                .padding(12)
-                                .pluginYmCard(radius: 16)
-                            }
-                            .buttonStyle(.plain)
+                            qualityRow(q)
                         }
                     }
                 }
@@ -785,6 +751,51 @@ struct PluginExtMusicSettingsView: View {
         }
         .sheet(isPresented: $showImportMF) {
             PluginExtMusicImportMFSheet { msg in showToast(msg) }
+        }
+    }
+
+    /// 单条音质选项。抽成独立方法，避免 body 内深层 ViewBuilder 表达式触发类型检查超时。
+    private func qualityRow(_ q: PluginMusicAudioQuality) -> some View {
+        let selected = store.settings.preferredQuality == q
+        let fg = selected ? PluginYMTheme.accent(scheme) : PluginYMTheme.fg(scheme)
+        return Button {
+            PluginMusicEngine.shared.switchQuality(to: q)
+            showToast("默认音质已设为 \(q.label)")
+        } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(q.label)
+                            .font(.system(size: 14.5, weight: .bold))
+                            .foregroundStyle(fg)
+                        qualityBadge(q)
+                    }
+                    Text(q.detail)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(PluginYMTheme.secondary(scheme))
+                }
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(fg)
+                }
+            }
+            .padding(12)
+            .pluginYmCard(radius: 16)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func qualityBadge(_ q: PluginMusicAudioQuality) -> some View {
+        if q == .hires || q == .lossless {
+            Text(q == .hires ? "HR" : "SQ")
+                .font(.system(size: 9.5, weight: .black))
+                .foregroundStyle(scheme == .dark ? .black : .white)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(PluginYMTheme.accent(scheme)))
         }
     }
 

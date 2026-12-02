@@ -248,7 +248,7 @@ private struct PluginDSDialogCard<Extra: View>: View {
             Text(a.title).dsFont(16, a.role == .cancel ? .medium : .semibold).lineLimit(1).minimumScaleFactor(0.8)
                 .foregroundStyle(a.role == .primary ? PluginSTVTheme.onAccent : a.role == .destructive ? PluginDSTone.danger : PluginSTVTheme.text)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(a.role == .primary ? PluginSTVTheme.accent : a.role == .destructive ? PluginPluginDSTone.dangerSoft : PluginSTVTheme.glass, in: Capsule())
+                .background(a.role == .primary ? PluginSTVTheme.accent : a.role == .destructive ? PluginDSTone.dangerSoft : PluginSTVTheme.glass, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScale(scale: 0.97))
