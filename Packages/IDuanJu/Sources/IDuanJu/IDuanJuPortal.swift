@@ -39,19 +39,48 @@ public enum IDuanJuBootstrap {
 }
 
 /// 整包导航栈容器：注入 Router.handler，让 Router.push 推送到本栈。
+/// 同时复刻原版 RootTabView 的两个全局挂载点：
+///   1) 底部悬浮 MusicMiniPlayerBar —— 否则音乐只能「听见声、看不见播放 control」；
+///   2) 全屏 MusicNowPlayingView —— 点封面 / openFull:true 进入的完整播放页。
+/// 还补齐原版 Stack 注入的 layoutMetrics / zoomNS / rootTabActive 环境，
+/// 保证所有二级页面（榜单 / 设置 / 歌单 / 每日推荐 / 详情）布局与动画跟独立 App 一致。
 private struct IDuanJuStack<Content: View>: View {
     @State private var path = NavigationPath()
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var musicPlayer = MusicPlayerEngine.shared
+    @Namespace private var ns
     @ViewBuilder var content: Content
 
     var body: some View {
-        NavigationStack(path: $path) {
-            content
-                .toolbarColorScheme(colorScheme, for: .navigationBar)
-                .routes()
+        GeometryReader { geo in
+            let metrics = LayoutMetrics(width: geo.size.width, height: geo.size.height)
+            NavigationStack(path: $path) {
+                content
+                    .environment(\.layoutMetrics, metrics)
+                    .environment(\.rootTabActive, true)
+                    .toolbarColorScheme(colorScheme, for: .navigationBar)
+                    .routes()
+            }
+            .environment(\.zoomNS, ns)
+            // 全局悬浮迷你播放条：原版由 RootTabView 挂载，模块 portal 必须自己挂，
+            // 否则 openFull:false 的播放（推荐 / 歌单 / 搜索结果里点歌）只能出声、完全不可见。
+            .overlay(alignment: .bottom) {
+                if musicPlayer.shouldShowGlobalMiniBar {
+                    MusicMiniPlayerBar()
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: musicPlayer.shouldShowGlobalMiniBar)
         }
-        // 关键修复：注入全局 Router.handler。排行榜 / 设置 / 登录 / 插件等走 Router.push 的交互
-        // 全靠它把 Route 追加到当前栈；未注入时为默认空闭包 → 点击无反应。
+        // 全屏播放页：点 mini bar 封面 / 列表 openFull:true 都靠它呈现。
+        .fullScreenCover(isPresented: $musicPlayer.showFullPlayer) {
+            MusicNowPlayingView()
+        }
+        // 关键修复：注入全局 Router.handler。排行榜 / 设置 / 每日推荐 / 推荐歌单 / 歌手 /
+        // 专辑 / 登录 / 插件等所有二级页面都走 Router.push(.xxx)，未注入时为默认空闭包 → 点击毫无反应。
+        // 每次 appear / task 都重新绑定，确保 handler 始终指向当前可见的栈。
         .task { @MainActor in
             Router.handler = { r in path.append(r) }
         }

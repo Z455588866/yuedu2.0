@@ -2,6 +2,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 import CoreImage.CIFilterBuiltins
 
+/// 值驱动的导航目标：两个不同的 wrapper 类型，避免 navigationDestination(item:) 按 Item 类型
+/// 区分 destination 时互相覆盖。item 值变化（含 pop 后再点不同项）都能稳定 push，
+/// 修复「两个 navigationDestination(isPresented:) 叠加 + 布尔派生值残留 → 第二个订阅点不进」。
+private struct PluginDetailNavTarget: Identifiable { let id: String }
+private struct PluginSubNavTarget: Identifiable { let id: String }
+
 private extension PluginType {
     static let workbenchOrder: [PluginType] = [.shortdrama, .novel, .comic, .music, .video, .live]
 
@@ -87,8 +93,8 @@ struct PluginsView: View {
     @State private var batchMode = false
     @State private var selectedIDs: Set<String> = []
     @State private var confirmBatchUninstall = false
-    @State private var activePluginID: String?
-    @State private var activeSubURL: String?
+    @State private var activePluginID: PluginDetailNavTarget?
+    @State private var activeSubURL: PluginSubNavTarget?
 
     @State private var subQuery = ""
     @State private var subFilter: SubFilter = .all
@@ -262,11 +268,11 @@ struct PluginsView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .overlay(alignment: .bottom) { batchActionBar(filtered) }
-        .navigationDestination(isPresented: Binding(get: { activePluginID != nil }, set: { if !$0 { activePluginID = nil } })) {
-            if let id = activePluginID { PluginDetailView(id: id) }
+        .navigationDestination(item: $activePluginID) { target in
+            PluginDetailView(id: target.id)
         }
-        .navigationDestination(isPresented: Binding(get: { activeSubURL != nil }, set: { if !$0 { activeSubURL = nil } })) {
-            if let url = activeSubURL { PluginSubscriptionDetailView(subURL: url) }
+        .navigationDestination(item: $activeSubURL) { target in
+            PluginSubscriptionDetailView(subURL: target.id)
         }
         .dsNavigation(batchMode ? "已选 \(selectedIDs.count) 项" : "插件") { navTrailing(allVisible: allVisible, updatableCount: updIDs.count) }
         .dsToast($message)
@@ -825,7 +831,7 @@ struct PluginsView: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                Button { activePluginID = p.id } label: {
+                Button { activePluginID = PluginDetailNavTarget(id: p.id) } label: {
                     HStack(spacing: 10) {
                         Circle().fill(dotColor).frame(width: 7, height: 7)
                         VStack(alignment: .leading, spacing: 3) {
@@ -1018,7 +1024,7 @@ struct PluginsView: View {
         let host = URL(string: s.url)?.host ?? s.url
 
         return Button {
-            activeSubURL = s.url
+            activeSubURL = PluginSubNavTarget(id: s.url)
         } label: {
             HStack(spacing: 12) {
                 Circle()
