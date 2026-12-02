@@ -101,7 +101,6 @@ enum Route: Hashable {
     case musicDailyRec([MusicTrack])
     case manga(MangaItem)
     case mangaLibrary
-    case tdChat(Int64, String)
     case plugins
     case contentFilter
     case tvboxConfig
@@ -185,7 +184,6 @@ extension View {
             MusicDailyRecView(initialTracks: list)
         case .manga(let m): MangaDetailView(item: m)
         case .mangaLibrary: MangaLibraryView()
-        case .tdChat(let id, let t): TDChatView(chatId: id, title: t)
         case .plugins: PluginsView()
         case .contentFilter: ContentFilterSettingsView()
         case .tvboxConfig: TVBoxConfigView()
