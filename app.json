@@ -1,12 +1,12 @@
 {
-  "name": "炼丹炉 软件源",
+  "name": "Z聚合 软件源",
   "identifier": "com.QpPL.pEorsl.source",
   "sourceURL": "https://raw.githubusercontent.com/Z455588866/yuedu2.0/main/app.json",
   "tintColor": "#1D9BF0",
   "news": [],
   "apps": [
     {
-      "name": "炼丹炉",
+      "name": "Z聚合",
       "bundleIdentifier": "com.QpPL.pEorsl",
       "developerName": "Yuedu",
       "version": "2.5",

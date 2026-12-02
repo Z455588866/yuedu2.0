@@ -6,9 +6,9 @@ import SwiftUI
 // 「找剧」与「音乐」页面（含全部二级路由：榜单 / 详情 / 播放 / 搜索 / 歌单 / 登录 …）。
 // 模块内部所有类型保持 internal，靠 `some View` 不透明返回隔离，不会与主工程符号冲突。
 //
-// 这两个视图内部用 `NavigationLink(value: Route.xxx)` 导航，并由 `.routes()` 注册目的页。
-// 它们必须放在宿主的 NavigationStack 内使用——`.routes()` 会把整包的 Route destination
-// 注册到宿主那同一个栈上，详情 / 播放 / 返回的行为跟原版一致，也不会出现双导航栏。
+// 每个 portal 自带一个 NavigationStack 并注入 Router.handler —— 整包里排行榜卡片、
+// 设置齿轮、登录、插件等大量交互走 `Router.push(.xxx)`，若 handler 未注入（默认空闭包）
+// 就会出现「点了没反应」。原版由 RootTabView 注入 handler，本模块不走 RootTabView，故在此补齐。
 //
 // 小说 / 漫画 UI 不在本模块入口暴露：整包的 RootTabView（含小说 tab）不会被 present，
 // 这里只挂找剧 HomeView 与音乐 MusicHomeView，故小说漫画页面不会出现。
@@ -20,7 +20,6 @@ public enum IDuanJuBootstrap {
     @MainActor private static var warmedUp = false
 
     /// 同步部分：必须在任何站点网络请求之前注册 CF 反爬 hook。只执行一次。
-    /// CFSolver 是 @MainActor，故用 assumeIsolated（SwiftUI View.init 必在主线程，与原版 STVApp.init 一致）。
     public static func installIfNeeded() {
         guard !installed else { return }
         installed = true
@@ -28,7 +27,6 @@ public enum IDuanJuBootstrap {
     }
 
     /// 异步部分（主线程）：触发插件 / 采集站索引、恢复站点 cookie、WebDAV 同步与自动备份。
-    /// 对应原 STVApp 的 `init` 预加载 + `.task` + `didEnterBackground` 逻辑。只执行一次。
     @MainActor public static func warmUp() async {
         guard !warmedUp else { return }
         warmedUp = true
@@ -40,36 +38,55 @@ public enum IDuanJuBootstrap {
     }
 }
 
-/// i短剧「找剧」首页（红果 / 黄果 / 站点 / 插件聚合）。挂在宿主 NavigationStack 内使用。
+/// 整包导航栈容器：注入 Router.handler，让 Router.push 推送到本栈。
+private struct IDuanJuStack<Content: View>: View {
+    @State private var path = NavigationPath()
+    @Environment(\.colorScheme) private var colorScheme
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content
+                .toolbarColorScheme(colorScheme, for: .navigationBar)
+                .routes()
+        }
+        // 关键修复：注入全局 Router.handler。排行榜 / 设置 / 登录 / 插件等走 Router.push 的交互
+        // 全靠它把 Route 追加到当前栈；未注入时为默认空闭包 → 点击无反应。
+        .task { @MainActor in
+            Router.handler = { r in path.append(r) }
+        }
+        .onAppear { Router.handler = { r in path.append(r) } }
+    }
+}
+
+/// i短剧「找剧」首页（红果 / 黄果 / 站点 / 插件聚合）。
 public struct IDuanJuDramaPortal: View {
     public init() { IDuanJuBootstrap.installIfNeeded() }
 
     public var body: some View {
-        HomeView()
-            .tint(STVTheme.accent)
-            .routes()
-            .task { await IDuanJuBootstrap.warmUp() }
+        IDuanJuStack {
+            HomeView()
+                .tint(STVTheme.accent)
+        }
+        .task { await IDuanJuBootstrap.warmUp() }
     }
 }
 
-/// i短剧「音乐」首页（发现 / 排行 / 典藏 / 曲库）。挂在宿主 NavigationStack 内使用。
+/// i短剧「音乐」首页（发现 / 排行 / 典藏 / 曲库）。
 public struct IDuanJuMusicPortal: View {
     public init() { IDuanJuBootstrap.installIfNeeded() }
 
     public var body: some View {
-        MusicHomeView(isRootTab: false)
-            .tint(STVTheme.accent)
-            .routes()
-            .task { await IDuanJuBootstrap.warmUp() }
+        IDuanJuStack {
+            MusicHomeView(isRootTab: false)
+                .tint(STVTheme.accent)
+        }
+        .task { await IDuanJuBootstrap.warmUp() }
     }
 }
 
 // MARK: - 宿主方向桥接
-//
-// i短剧 播放器的横竖屏由 OrientationGate 的静态 mask 驱动；宿主 AppDelegate 的
-// supportedInterfaceOrientationsFor 读取 IDuanJuOrientation.currentMask 即可让全屏播放正常旋转。
 public enum IDuanJuOrientation {
-    /// 当前播放器请求的方向 mask（主线程访问）。
     @MainActor public static var currentMask: UIInterfaceOrientationMask { OrientationGate.mask }
     @MainActor public static func refresh() { OrientationGate.refreshPublic() }
 }
