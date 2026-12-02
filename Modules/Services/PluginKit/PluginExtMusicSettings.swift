@@ -2297,7 +2297,7 @@ private struct PluginExtMusicLoginWebView: UIViewRepresentable {
         var lastReloadTick = 0
         var lastHomeTick = 0
         var lastCheckCookieTick = 0
-        private var timer: Timer?
+        nonisolated(unsafe) private var timer: Timer?
         private var delivered = false
 
         init(

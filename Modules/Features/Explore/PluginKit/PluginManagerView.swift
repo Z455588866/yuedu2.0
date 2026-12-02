@@ -558,23 +558,7 @@ struct PluginDetailView: View {
                             Label(localized("清除 Cookie 与存储"), systemImage: "trash")
                         }
                     }
-                    Section(localized("日志")) {
-                        if logs.isEmpty {
-                            Text(localized("暂无日志")).font(DSFont.caption).foregroundStyle(DSColor.textSecondary)
-                        } else {
-                            ForEach(Array(logs), id: \.self) { line in
-                                Text(line)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .textSelection(.enabled)
-                            }
-                        }
-                        HStack {
-                            Button(localized("刷新日志")) { logs = PluginLog.lines(pluginID) }
-                            Spacer()
-                            Button(localized("复制全部")) { UIPasteboard.general.string = logs.joined(separator: "\n") }
-                            Button(role: .destructive, localized("清空")) { PluginLog.clear(pluginID); logs = [] }
-                        }
-                    }
+                    logsSection()
                     Section {
                         Button(role: .destructive) { confirmUninstall = true } label: {
                             Text(localized("卸载插件"))
@@ -650,6 +634,32 @@ struct PluginDetailView: View {
                     PluginSettingRow(pluginID: pluginID, setting: setting, value: rec.settings[setting.key] ?? setting.default ?? "")
                 }
             }
+        }
+    }
+
+    /// 拆出「日志」Section，避免整个 Form 的 ViewBuilder 类型检查链过长导致编译超时。
+    @ViewBuilder
+    private func logsSection() -> some View {
+        Section(localized("日志")) {
+            if logs.isEmpty {
+                Text(localized("暂无日志")).font(DSFont.caption).foregroundStyle(DSColor.textSecondary)
+            } else {
+                ForEach(Array(logs), id: \.self) { line in
+                    Text(line)
+                        .font(.system(size: 11, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+            }
+            logActionButtons()
+        }
+    }
+
+    private var logActionButtons: some View {
+        HStack {
+            Button(localized("刷新日志")) { logs = PluginLog.lines(pluginID) }
+            Spacer()
+            Button(localized("复制全部")) { UIPasteboard.general.string = logs.joined(separator: "\n") }
+            Button(role: .destructive, localized("清空")) { PluginLog.clear(pluginID); logs = [] }
         }
     }
 
