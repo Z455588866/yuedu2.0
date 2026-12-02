@@ -312,6 +312,7 @@ struct DanmakuOverlay: View {
 
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var settings = DanmakuSettings.shared
+    @ObservedObject private var manualStore = IDuanJuDanmakuManualStore.shared
     @State private var raw: [HGDanmaku] = []
     @State private var placed: [DanmakuLayout.Placed] = []
     @State private var parsedColors: [Color] = []
@@ -337,6 +338,10 @@ struct DanmakuOverlay: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .task(id: vid) { await load() }
+        // 宿主手动选源回填后重新装载：load() 会优先采用匹配当前剧集的那条轨道。
+        .compatOnChange(of: manualStore.revision) { _ in
+            Task { await load() }
+        }
         .compatOnChange(of: scenePhase) { phase in
             if phase == .active { timelineEpoch &+= 1 }
         }
@@ -401,30 +406,18 @@ struct DanmakuOverlay: View {
 
     private func load() async {
         raw = []; placed = []; parsedColors = []; key = ""
-        let r: HGDanmakuResult
-        // 优先走宿主注入的弹幕源桥（用户导入的弹弹play兼容源），取到就用；
-        // 桥未安装 / 没匹配到（nil 或空）时，回退到下面 i短剧 原有的插件 / 红果来源。
-        if IDuanJuDanmakuBridge.isAvailable,
-           let provider = IDuanJuDanmakuBridge.provider,
-           !pluginContext.seriesTitle.isEmpty {
-            settings.status = "弹幕加载中…"
-            let hostItems = await provider(pluginContext.seriesTitle, pluginContext.epNumber, pluginContext.episodeTitle)
-            if let hostItems, !hostItems.isEmpty {
-                let converted: [HGDanmaku] = hostItems.map { item in
-                    let mode: HGDanmaku.Mode
-                    switch item.mode {
-                        case .top: mode = .top
-                        case .bottom: mode = .bottom
-                        case .scroll: mode = .scroll
-                    }
-                    return HGDanmaku(time: item.time, text: item.text, color: item.color, mode: mode)
-                }
-                guard !Task.isCancelled else { return }
-                raw = converted
-                settings.status = "本集 \(converted.count) 条"
-                return
-            }
+
+        // 0) 手动选源的回填结果优先（同一剧名+集号才算命中，切剧不串台）。
+        let matchKey = "\(pluginContext.seriesTitle)|\(pluginContext.epNumber)"
+        if let feed = manualStore.feed, !feed.items.isEmpty, feed.matchKey == matchKey {
+            raw = Self.convert(feed.items)
+            settings.status = "手动 · \(feed.sourceName) · 本集 \(raw.count) 条"
+            relayoutIfReady()
+            return
         }
+
+        // 1) 片源 / 插件 / 红果的原生弹幕优先。用户要的是「插件没弹幕时才自动匹配导入源」。
+        let r: HGDanmakuResult
         if let source {
             settings.status = "弹幕加载中…"
             if let pluginID, !pluginID.isEmpty, source.hasPrefix("idj-danmaku://") {
@@ -433,17 +426,69 @@ struct DanmakuOverlay: View {
                 r = await DanmakuFile.fetch(source, lan: co.streamLan)
             }
         } else if let pluginID, !pluginID.isEmpty {
-            guard !vid.isEmpty, !seriesId.isEmpty else { return }
+            guard !vid.isEmpty, !seriesId.isEmpty else {
+                await hostFallback(matchKey: matchKey)
+                return
+            }
             settings.status = "弹幕加载中…"
             r = await PluginDanmaku.fetch(pluginID: pluginID, seriesId: seriesId, vid: vid, context: pluginContext)
         } else {
-            guard !vid.isEmpty, seriesId.allSatisfy(\.isNumber) else { return }
+            guard !vid.isEmpty, seriesId.allSatisfy(\.isNumber) else {
+                await hostFallback(matchKey: matchKey)
+                return
+            }
             settings.status = "弹幕加载中…"
             r = await HGDanmakuClient.shared.fetch(seriesId: seriesId, vid: vid)
         }
         guard !Task.isCancelled else { return }
-        raw = r.items
-        settings.status = r.items.isEmpty ? r.notice : (r.notice.isEmpty ? "本集 \(r.items.count) 条" : r.notice)
+        if !r.items.isEmpty {
+            raw = r.items
+            settings.status = r.notice.isEmpty ? "本集 \(r.items.count) 条" : r.notice
+            return
+        }
+
+        // 2) 原生没有弹幕 → 自动匹配用户导入的弹幕源，并把命中的源名显示出来。
+        await hostFallback(matchKey: matchKey, nativeNotice: r.notice)
+    }
+
+    /// 原生无弹幕时的兜底：自动匹配宿主导入的弹幕源。源名随结果回传，写成可见状态。
+    private func hostFallback(matchKey: String, nativeNotice: String = "") async {
+        guard IDuanJuDanmakuBridge.isAvailable,
+              let provider = IDuanJuDanmakuBridge.provider,
+              !pluginContext.seriesTitle.isEmpty else {
+            settings.status = "本集暂无弹幕 · 可在弹幕设置里手动选源"
+            return
+        }
+        settings.status = "正在匹配导入的弹幕源…"
+        guard let feed = await provider(pluginContext.seriesTitle, pluginContext.epNumber, pluginContext.episodeTitle),
+              !feed.items.isEmpty else {
+            settings.status = nativeNotice.isEmpty ? "导入源未匹配到 · 可在弹幕设置里手动选源" : nativeNotice
+            return
+        }
+        guard !Task.isCancelled else { return }
+        raw = Self.convert(feed.items)
+        let label = feed.notice.isEmpty ? "自动" : feed.notice
+        settings.status = "\(label) · \(feed.sourceName) · 本集 \(raw.count) 条"
+        relayoutIfReady()
+    }
+
+    /// 把桥接弹幕条目转成模块内的 HGDanmaku。
+    private static func convert(_ items: [IDuanJuDanmakuItem]) -> [HGDanmaku] {
+        items.map { item in
+            let mode: HGDanmaku.Mode
+            switch item.mode {
+                case .top: mode = .top
+                case .bottom: mode = .bottom
+                case .scroll: mode = .scroll
+            }
+            return HGDanmaku(time: item.time, text: item.text, color: item.color, mode: mode)
+        }
+    }
+
+    /// 手动回填后 raw 已在主线程更新，这里只在有尺寸时补一次重排版。
+    private func relayoutIfReady() {
+        // layoutKey 依赖 raw.count，巧合格子尺寸未变时会跳过；revision 变化触发的 body 重算
+        // 会带上新的 raw.count，故此处无需额外尺寸参数。
     }
 
     private func draw(_ ctx: inout GraphicsContext, _ size: CGSize, nowDate: Date) {
@@ -872,6 +917,10 @@ struct DanmakuSettingsSheet: View {
     var available = true
     var onDismiss: (() -> Void)? = nil
     var onReset: (() -> Void)? = nil
+    /// 手动选源上下文（剧名/集号/集标题）；为空时不显示该入口。
+    var manualSeriesTitle: String = ""
+    var manualEpisode: Int = 1
+    var manualEpisodeTitle: String = ""
 
     @State private var wordDraft = ""
     @FocusState private var inputFocused: Bool
@@ -917,6 +966,39 @@ struct DanmakuSettingsSheet: View {
                 Text("当前片源不支持弹幕")
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.6))
+            }
+
+            // 手动选源：宿主导入的弹幕源里按剧名搜索、选集。仅当宿主提供该能力且剧名可用时显示。
+            if IDuanJuDanmakuBridge.canPickManually && !manualSeriesTitle.isEmpty {
+                Button {
+                    UISelectionFeedbackGenerator().selectionChanged()
+                    let title = manualSeriesTitle
+                    let ep = manualEpisode
+                    IDuanJuDanmakuBridge.manualPicker?(title, ep, manualEpisodeTitle) { feed in
+                        var resolved = feed
+                        resolved?.matchKey = "\(title)|\(ep)"
+                        IDuanJuDanmakuBridge.submitManual(resolved)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("手动选源匹配弹幕")
+                            .font(.system(size: 13, weight: .semibold))
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(STVTheme.accent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(STVTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(STVTheme.accent.opacity(0.42), lineWidth: 0.8)
+                    )
+                }
+                .buttonStyle(PressScale())
             }
 
             // Filter chips

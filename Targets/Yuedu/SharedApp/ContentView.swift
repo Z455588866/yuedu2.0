@@ -1,4 +1,5 @@
 import SwiftUI
+import IDuanJu
 
 struct ContentView: View {
     @EnvironmentObject private var store: BookStore
@@ -283,6 +284,8 @@ struct ContentView: View {
         .modifier(NowPlayingPopupHost(store: store, subscriptionStore: subscriptionStore, tabBar: rootTabBar))
         // i短剧 风格插件音乐：全局迷你条 + 全屏播放器（与有声书条互斥）。
         .modifier(PluginMusicPresentation())
+        // i短剧 模块自带音乐引擎的迷你条 + 全屏播放页（嵌入模式无 RootTabView 挂载，需在此补上）。
+        .modifier(IDuanJuMusicSurface())
         // Outermost, so the sheets and overlays above resolve their colours from it too:
         // `DSColor`'s themed colours read the themes from here when they draw
         // (`AppThemesTrait`), and follow a switch without their views being rebuilt.

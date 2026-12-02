@@ -108,6 +108,19 @@ enum Route: Hashable {
     case webdav
 }
 
+/// Global navigation helper so cards deep in a feed can push routes on the active stack.
+@MainActor enum Router {
+    static var handler: (Route) -> Void = { _ in }
+    static func push(_ r: Route) { handler(r) }
+}
+
+/// 宿主导航桥 token：宿主把它 append 到自己的 NavigationStack 即可打开 i短剧 页面。
+/// 用于嵌入模式下替代独立 App 的 RootTabView 注入，避免自带 NavigationStack 造成的白屏。
+public struct IDuanJuRouteToken: Hashable {
+    let route: Route
+    init(route: Route) { self.route = route }
+}
+
 struct ZoomNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
 extension EnvironmentValues {
     var zoomNS: Namespace.ID? { get { self[ZoomNamespaceKey.self] } set { self[ZoomNamespaceKey.self] = newValue } }
@@ -123,50 +136,60 @@ extension View {
     }
     func routes() -> some View {
         navigationDestination(for: Route.self) { r in
-            switch r {
-            case .series(let s): DramaDetailView(series: s)
-            case .board(let b): BoardListView(board: b)
-            case .play(let s, let i): VerticalPlayerView(series: s, startIndex: i)
-            case .actor(let a): ActorView(actor: a)
-            case .search: SearchView(pushed: true)
-            case .searchFromSource(let source): SearchView(pushed: true, initialSource: source)
-            case .searchInFolder(let fid): SearchView(pushed: true, initialFolderID: fid)
-            case .searchFor(let q, let src): SearchView(pushed: true, initialQuery: q, initialSource: src)
-            case .actorRank: ActorRankView()
-            case .favorites: LibraryListView(kind: .favorites)
-            case .history: LibraryListView(kind: .history)
-            case .sources: SourcesView()
-            case .licenses: LicensesView()
-            case .downloads: DownloadsView()
-            case .mangaHome: MangaHomeView()
-            case .musicHome: MusicHomeView(isRootTab: false)
-            case .musicSettings: MusicSettingsView()
-            case .musicArtist(let ref): MusicArtistDetailView(ref: ref)
-            case .musicAlbum(let ref): MusicAlbumDetailView(ref: ref)
-            case .musicChart(let c):
-                MusicTrackListView(title: c.name, subtitle: c.updatedLabel, sourceLabel: c.displaySourceLabel, tracks: c.tracks, canClone: true)
-            case .musicPlaylist(let p):
-                MusicTrackListView(
-                    title: p.name,
-                    subtitle: p.subtitle,
-                    sourceLabel: p.pluginId.flatMap { PluginStore.snapshot($0)?.manifest.name } ?? p.source?.label ?? "本地歌单",
-                    tracks: p.tracks,
-                    canClone: p.isCloud,
-                    remoteSource: p.source,
-                    remotePlaylistId: p.remoteId,
-                    remotePluginId: p.pluginId,
-                    playlistId: p.id
-                )
-            case .musicDailyRec(let list):
-                MusicDailyRecView(initialTracks: list)
-            case .manga(let m): MangaDetailView(item: m)
-            case .mangaLibrary: MangaLibraryView()
-            case .tdChat(let id, let t): TDChatView(chatId: id, title: t)
-            case .plugins: PluginsView()
-            case .contentFilter: ContentFilterSettingsView()
-            case .tvboxConfig: TVBoxConfigView()
-            case .webdav: WebDAVSyncView()
-            }
+            routeDestination(r)
+        }
+        // 嵌入模式：宿主把自己的 NavigationPath 通过 IDuanJuRouterBridge 注入，
+        // Router.push 会把 token append 到宿主栈，这里把它还原成同一个页面。
+        .navigationDestination(for: IDuanJuRouteToken.self) { token in
+            routeDestination(token.route)
+        }
+    }
+
+    @ViewBuilder
+    private func routeDestination(_ r: Route) -> some View {
+        switch r {
+        case .series(let s): DramaDetailView(series: s)
+        case .board(let b): BoardListView(board: b)
+        case .play(let s, let i): VerticalPlayerView(series: s, startIndex: i)
+        case .actor(let a): ActorView(actor: a)
+        case .search: SearchView(pushed: true)
+        case .searchFromSource(let source): SearchView(pushed: true, initialSource: source)
+        case .searchInFolder(let fid): SearchView(pushed: true, initialFolderID: fid)
+        case .searchFor(let q, let src): SearchView(pushed: true, initialQuery: q, initialSource: src)
+        case .actorRank: ActorRankView()
+        case .favorites: LibraryListView(kind: .favorites)
+        case .history: LibraryListView(kind: .history)
+        case .sources: SourcesView()
+        case .licenses: LicensesView()
+        case .downloads: DownloadsView()
+        case .mangaHome: MangaHomeView()
+        case .musicHome: MusicHomeView(isRootTab: false)
+        case .musicSettings: MusicSettingsView()
+        case .musicArtist(let ref): MusicArtistDetailView(ref: ref)
+        case .musicAlbum(let ref): MusicAlbumDetailView(ref: ref)
+        case .musicChart(let c):
+            MusicTrackListView(title: c.name, subtitle: c.updatedLabel, sourceLabel: c.displaySourceLabel, tracks: c.tracks, canClone: true)
+        case .musicPlaylist(let p):
+            MusicTrackListView(
+                title: p.name,
+                subtitle: p.subtitle,
+                sourceLabel: p.pluginId.flatMap { PluginStore.snapshot($0)?.manifest.name } ?? p.source?.label ?? "本地歌单",
+                tracks: p.tracks,
+                canClone: p.isCloud,
+                remoteSource: p.source,
+                remotePlaylistId: p.remoteId,
+                remotePluginId: p.pluginId,
+                playlistId: p.id
+            )
+        case .musicDailyRec(let list):
+            MusicDailyRecView(initialTracks: list)
+        case .manga(let m): MangaDetailView(item: m)
+        case .mangaLibrary: MangaLibraryView()
+        case .tdChat(let id, let t): TDChatView(chatId: id, title: t)
+        case .plugins: PluginsView()
+        case .contentFilter: ContentFilterSettingsView()
+        case .tvboxConfig: TVBoxConfigView()
+        case .webdav: WebDAVSyncView()
         }
     }
 }

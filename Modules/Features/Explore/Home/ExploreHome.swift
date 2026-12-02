@@ -1,4 +1,5 @@
 import SwiftUI
+import IDuanJu
 
 /// 探索's root since unified library 5c-3 (design §13.3): the reader's sections, in their order,
 /// across every source — Emby's model under Apple Books' covers (Phase 5 plan, settled
@@ -245,6 +246,13 @@ private struct ExploreHomeRoot: View {
             if let book = selection.selectedBook { path.append(WorkDetailRoute(book)) }
         }
         .environment(\.explorePush) { $0.open(in: &path, store: store) }
+        // i短剧 音乐/找剧页里的 Router.push（设置/榜单/歌单/歌手/插件）在嵌入模式下
+        // 需要落到本栈；把 push 闭包注入桥，token 由 portal 内 .routes() 还原成页面。
+        .onAppear {
+            IDuanJuRouterBridge.install { token in
+                self.path.append(token)
+            }
+        }
         .environment(\.homeDefaults, defaultsContext)
         .task(id: syncKey) {
             // Saved here, not while drawing: the first read saves the defaults. Not before the

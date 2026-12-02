@@ -60,6 +60,8 @@ struct PlayerScreen: View {
     @State private var feed = FeedOffset()
     /// Running double-tap seek (+10/+20/… s) and which side it is on; drives the side bubble.
     @State private var seekRun: (total: Int, at: Date)?
+    /// 画面横向拖动进度时的预览：(目标 fraction, 起点 fraction)。nil = 未在拖动。
+    @State private var horizontalSeek: (fraction: Double, from: Double)?
     @Environment(\.verticalSizeClass) private var vClass
     @Environment(\.layoutMetrics) private var layoutMetrics
     @Environment(\.dismiss) private var dismiss
@@ -217,6 +219,24 @@ struct PlayerScreen: View {
                             .position(x: run.total > 0 ? full.width * 0.75 : full.width * 0.25, y: landscape ? full.height / 2 - 70 : rect.midY - 70)
                             .transition(.opacity).allowsHitTesting(false)
                             .accessibilityIdentifier("player.seekRun")
+                    }
+                    // 画面横向拖动进度时的居中气泡：目标时间 + 相对起点的秒差。
+                    if let hs = horizontalSeek, co.duration > 0 {
+                        let target = Int(hs.fraction * co.duration)
+                        let delta = Int((hs.fraction - hs.from) * co.duration)
+                        VStack(spacing: 4) {
+                            Text(Fmt.clock(target))
+                                .font(.system(size: 20, weight: .bold, design: .monospaced).monospacedDigit())
+                                .foregroundStyle(.white)
+                            Text(delta == 0 ? "拖动调整进度" : "\(delta > 0 ? "+" : "−")\(abs(delta)) 秒")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.72))
+                        }
+                        .padding(.horizontal, 18).padding(.vertical, 12)
+                        .liquidGlass(corner: 18, tone: .panel, onMedia: true)
+                        .position(x: full.width / 2, y: landscape ? full.height / 2 - 70 : rect.midY - 70)
+                        .transition(.opacity).allowsHitTesting(false)
+                        .accessibilityIdentifier("player.horizontalSeek")
                     }
                     if let osd {
                         Text(osd).font(.subheadline.weight(.semibold)).foregroundStyle(.white).multilineTextAlignment(.center)
@@ -614,6 +634,27 @@ struct PlayerScreen: View {
                 onAdjustBegan: { adjuster.begin($0) },
                 onAdjustChanged: { adjuster.change($0, fraction: $1) },
                 onAdjustEnded: { adjuster.end() },
+                seekEnabled: !co.isLive && !locked && co.duration > 0,
+                currentFraction: { co.duration > 0 ? co.clock.sample.time / co.duration : 0 },
+                onSeekBegan: {
+                    scrubbing = true
+                    horizontalSeek = (co.duration > 0 ? co.clock.sample.time / co.duration : 0,
+                                      co.duration > 0 ? co.clock.sample.time / co.duration : 0)
+                    UISelectionFeedbackGenerator().selectionChanged()
+                },
+                onSeekChanged: { fraction in
+                    horizontalSeek = (fraction, horizontalSeek?.from ?? fraction)
+                    co.clock.scrubPreview = fraction * co.duration
+                    flashChrome()
+                },
+                onSeekEnded: { commit in
+                    if commit, let target = horizontalSeek?.fraction, co.duration > 0 {
+                        co.seek(fraction: target)
+                    }
+                    horizontalSeek = nil
+                    co.clock.scrubPreview = nil
+                    withAnimation(.easeOut(duration: 0.12)) { scrubbing = false }
+                },
                 onPinchFill: { fill in
                     guard fill != fillScreen else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { fillScreen = fill }
@@ -1260,11 +1301,15 @@ struct PlayerScreen: View {
                                 onLine: { idx in co.selectLine(idx) })
             }
         case .danmaku:
+            let dmEpisode = co.episodes.indices.contains(i) ? co.episodes[i] : nil
             ScrollView {
                 DanmakuSettingsSheet(
                     available: danmakuAvailable,
                     onDismiss: { closePanel() },
-                    onReset: { showOSD("弹幕设置已重置") }
+                    onReset: { showOSD("弹幕设置已重置") },
+                    manualSeriesTitle: co.detail?.title ?? series.title,
+                    manualEpisode: dmEpisode?.ep ?? (i + 1),
+                    manualEpisodeTitle: dmEpisode?.title ?? ""
                 )
             }
             .scrollIndicators(.hidden)
@@ -1646,6 +1691,14 @@ struct PlayerTouchCatcher: UIViewRepresentable {
     var onAdjustBegan: (AdjustSide) -> Void = { _ in }
     var onAdjustChanged: (AdjustSide, Double) -> Void = { _, _ in }
     var onAdjustEnded: () -> Void = {}
+    /// 横向拖动进度：began 记起点，changed 传目标 fraction（0...1），ended 提交或取消。
+    /// 竖向仍走音量/亮度（onAdjust*）；两种方向由手势首次移动判定，互斥。
+    var onSeekBegan: () -> Void = {}
+    var onSeekChanged: (Double) -> Void = { _ in }
+    var onSeekEnded: (Bool) -> Void = { _ in }   // true = 提交 seek
+    var seekEnabled = false
+    /// 读取当前播放比例（0...1），作为横向拖动的起点。
+    var currentFraction: () -> Double = { 0 }
     /// Pinch out → fill the screen, pinch in → fit (true = fill).
     var onPinchFill: (Bool) -> Void = { _ in }
 
@@ -1673,6 +1726,11 @@ struct PlayerTouchCatcher: UIViewRepresentable {
         c.onAdjustBegan = onAdjustBegan
         c.onAdjustChanged = onAdjustChanged
         c.onAdjustEnded = onAdjustEnded
+        c.onSeekBegan = onSeekBegan
+        c.onSeekChanged = onSeekChanged
+        c.onSeekEnded = onSeekEnded
+        c.seekEnabled = seekEnabled
+        c.currentFraction = currentFraction
         c.onPinchFill = onPinchFill
         c.pinch.isEnabled = playbackReady && !locked && !speedMode
         // While speed HUD is up, keep catcher receiving the finger; chrome is hit-disabled.
@@ -1699,6 +1757,11 @@ struct PlayerTouchCatcher: UIViewRepresentable {
         var onAdjustBegan: (AdjustSide) -> Void = { _ in }
         var onAdjustChanged: (AdjustSide, Double) -> Void = { _, _ in }
         var onAdjustEnded: () -> Void = {}
+        var onSeekBegan: () -> Void = {}
+        var onSeekChanged: (Double) -> Void = { _ in }
+        var onSeekEnded: (Bool) -> Void = { _ in }
+        var seekEnabled = false
+        var currentFraction: () -> Double = { 0 }
         var onPinchFill: (Bool) -> Void = { _ in }
         let pinch = UIPinchGestureRecognizer()
         let tap = UITapGestureRecognizer()
@@ -1710,8 +1773,13 @@ struct PlayerTouchCatcher: UIViewRepresentable {
         private var streak: (until: Date, right: Bool)?
         let longPress = UILongPressGestureRecognizer()
         /// Brightness / volume vertical pan (outer fifths, leaving the middle for paging).
+        /// Also handles horizontal scrubbing: first-move direction decides adjust (vertical) vs seek (horizontal).
         let adjustPan = UIPanGestureRecognizer()
         private var adjustSide: AdjustSide?
+        /// 横向 seek 状态：起点 fraction + 当前 fraction + 是否已进入 seek。
+        private var seekStartFraction: Double = 0
+        private var seekCurrentFraction: Double = 0
+        private var isSeeking = false
         private var speedOrigin: CGPoint = .zero
         private var speedArmed = false
         private weak var view: CatcherView?
@@ -1813,13 +1881,37 @@ struct PlayerTouchCatcher: UIViewRepresentable {
             switch g.state {
             case .began:
                 adjustSide = Coordinator.side(g, in: view, landscape: landscape)
+                isSeeking = false
                 if let s = adjustSide { onAdjustBegan(s) }
             case .changed:
-                guard let s = adjustSide else { return }
-                let usable = max(200, view.bounds.height * 0.75)
-                onAdjustChanged(s, Double(-g.translation(in: view).y / usable))
+                let t = g.translation(in: view)
+                // 首次有效移动判定方向：横向且允许 seek → 进度拖动；否则维持竖向音量/亮度。
+                if adjustSide == nil && !isSeeking && seekEnabled,
+                   abs(t.x) > 10, abs(t.x) > abs(t.y) * 1.2 {
+                    isSeeking = true
+                    seekStartFraction = currentFraction()
+                    seekCurrentFraction = seekStartFraction
+                    onSeekBegan()
+                }
+                if isSeeking {
+                    let w = max(1, view.bounds.width)
+                    // 全宽约 70% 对应整段时长，长按横向拖动即按比例预览。
+                    let delta = Double(t.x / (w * 0.7))
+                    let f = min(1, max(0, seekStartFraction + delta))
+                    seekCurrentFraction = f
+                    onSeekChanged(f)
+                } else if let s = adjustSide {
+                    let usable = max(200, view.bounds.height * 0.75)
+                    onAdjustChanged(s, Double(-t.y / usable))
+                }
             case .ended, .cancelled, .failed:
-                if adjustSide != nil { onAdjustEnded() }
+                if isSeeking {
+                    // cancelled/failed 也提交当前预览值，避免松手回弹后进度丢失。
+                    onSeekEnded(true)
+                    isSeeking = false
+                } else if adjustSide != nil {
+                    onAdjustEnded()
+                }
                 adjustSide = nil
             default: break
             }
@@ -1855,9 +1947,15 @@ struct PlayerTouchCatcher: UIViewRepresentable {
             // Left strip reserved for interactive pop — never claim it.
             if gestureRecognizer !== pinch, x < view.edgeBackWidth { return false }
             if gestureRecognizer === adjustPan, let pan = gestureRecognizer as? UIPanGestureRecognizer {
-                guard !speedMode, Coordinator.side(pan, in: view, landscape: landscape) != nil else { return false }
+                guard !speedMode else { return false }
                 let v = pan.velocity(in: view)
-                return abs(v.y) > abs(v.x) * 1.2
+                let side = Coordinator.side(pan, in: view, landscape: landscape)
+                if side != nil {
+                    // 边缘：竖向主导归音量/亮度（保持原行为），横向不抢占。
+                    return abs(v.y) > abs(v.x) * 1.2
+                }
+                // 中间：原本完全让给竖向分页；横向主导时用于进度拖动。
+                return seekEnabled && abs(v.x) > abs(v.y) * 1.2
             }
             return true
         }

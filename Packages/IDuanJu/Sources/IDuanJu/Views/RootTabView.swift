@@ -152,9 +152,6 @@ struct RootTabView: View {
         }
         .onAppear {
             Router.handler = { r in paths[tab].append(r) }
-            #if DEBUG
-            if ProcessInfo.processInfo.environment["STV_TD_OPEN"] == "1" { Router.push(.tdlib) }
-            #endif
         }
         // Cold start: restore a saved TDLib login (no network login, nothing is sent).
         .task { await TDLibService.shared.bootstrap() }

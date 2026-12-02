@@ -40,6 +40,30 @@ public enum IDuanJuBootstrap {
     }
 }
 
+/// 宿主 → i短剧 的导航桥。嵌入模式下独立 App 的 RootTabView 不会出现，
+/// 而音乐设置 / 榜单 / 歌单 / 歌手 / 插件等大量交互走 `Router.push`。
+/// 宿主把「把 token push 到宿主栈」的闭包注入这里，portal 出现时接成 Router.handler。
+public enum IDuanJuRouterBridge {
+    nonisolated(unsafe) private static var pushToken: ((IDuanJuRouteToken) -> Void)?
+
+    /// 宿主调用：注入把 token 追加到宿主 NavigationStack 的闭包。传 nil 移除。
+    public static func install(_ handler: ((IDuanJuRouteToken) -> Void)?) {
+        pushToken = handler
+    }
+
+    /// 模块内：把一次 Router.push 转交给宿主栈。
+    fileprivate static func route(_ route: Route) {
+        guard let pushToken else { return }
+        pushToken(IDuanJuRouteToken(route: route))
+    }
+}
+
+/// 把 Router.handler 接到宿主导航桥（不自带 NavigationStack，避免白屏）。
+@MainActor
+private func connectRouterToHost() {
+    Router.handler = { r in IDuanJuRouterBridge.route(r) }
+}
+
 /// i短剧「找剧」首页（红果 / 黄果 / 站点 / 插件聚合）。挂在宿主 NavigationStack 内使用。
 public struct IDuanJuDramaPortal: View {
     public init() {}
@@ -49,6 +73,7 @@ public struct IDuanJuDramaPortal: View {
             .tint(STVTheme.accent)
             .routes()
             .task {
+                connectRouterToHost()
                 IDuanJuBootstrap.installIfNeeded()
                 await IDuanJuBootstrap.warmUp()
             }
@@ -64,9 +89,42 @@ public struct IDuanJuMusicPortal: View {
             .tint(STVTheme.accent)
             .routes()
             .task {
+                connectRouterToHost()
                 IDuanJuBootstrap.installIfNeeded()
                 await IDuanJuBootstrap.warmUp()
             }
+    }
+}
+
+/// i短剧 音乐播放的全局呈现层。宿主把它叠加到根视图上（不需要 NavigationStack），
+/// 即可获得：有歌在播时的迷你播放条 + 点开后的全屏播放页。
+/// 独立 App 里这两者由 RootTabView 挂载；嵌入模式必须显式挂，否则「只出声、看不见播放器」。
+public struct IDuanJuMusicSurface: ViewModifier {
+    @ObservedObject private var player = MusicPlayerEngine.shared
+
+    public init() {}
+
+    public func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if player.shouldShowGlobalMiniBar {
+                    MusicMiniPlayerBar()
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: player.shouldShowGlobalMiniBar)
+            .fullScreenCover(isPresented: $player.showFullPlayer) {
+                MusicNowPlayingView()
+            }
+    }
+}
+
+public extension View {
+    /// 叠加 i短剧 音乐播放呈现层（迷你播放条 + 全屏播放页）。
+    func iduanjuMusicSurface() -> some View {
+        modifier(IDuanJuMusicSurface())
     }
 }
 
@@ -105,10 +163,45 @@ public struct IDuanJuDanmakuItem: Sendable, Hashable {
     }
 }
 
+/// 一次取到的弹幕轨道。`sourceName` 供播放器显示「当前用的是哪个弹幕源」，
+/// `matchKey` 供播放器校验这条轨道是否属于当前剧集（切剧后不串台）。
+public struct IDuanJuDanmakuFeed: Sendable {
+    public var items: [IDuanJuDanmakuItem]
+    public var sourceName: String
+    public var notice: String
+    public var matchKey: String
+
+    public init(items: [IDuanJuDanmakuItem], sourceName: String = "",
+                notice: String = "", matchKey: String = "") {
+        self.items = items
+        self.sourceName = sourceName
+        self.notice = notice
+        self.matchKey = matchKey
+    }
+}
+
+/// 手动选源的回填总线。宿主选完集后调 `IDuanJuDanmakuBridge.submitManual`，
+/// 播放器观察 `revision` 变化重新装载。@MainActor 与 DanmakuSettings 一致。
+@MainActor
+public final class IDuanJuDanmakuManualStore: ObservableObject {
+    public static let shared = IDuanJuDanmakuManualStore()
+    @Published public var feed: IDuanJuDanmakuFeed?
+    @Published public var revision: UInt = 0
+    private init() {}
+    public func submit(_ feed: IDuanJuDanmakuFeed?) {
+        self.feed = feed
+        revision &+= 1
+    }
+}
+
 /// 宿主 → i短剧 的弹幕数据桥。宿主在 App 启动时注入 `provider`；播放器拿到剧名/集号后来取弹幕。
 public enum IDuanJuDanmakuBridge {
     /// 形参：剧名、集号（从 1 起）、集标题。返回 nil 表示宿主没有弹幕/未匹配到，播放器回退到原来源。
-    public typealias Provider = @Sendable (String, Int, String) async -> [IDuanJuDanmakuItem]?
+    public typealias Provider = @Sendable (String, Int, String) async -> IDuanJuDanmakuFeed?
+
+    /// 手动选源：宿主 present 自己的「选源 + 搜剧名」UI，选完把轨道通过 completion 回填。
+    /// 形参：剧名、集号、集标题、回填闭包。
+    public typealias ManualPicker = @Sendable (String, Int, String, (IDuanJuDanmakuFeed?) -> Void) -> Void
 
     /// 是否已有宿主弹幕能力。播放器的弹幕按钮据此点亮。
     nonisolated(unsafe) public static var isAvailable: Bool = false
@@ -116,9 +209,21 @@ public enum IDuanJuDanmakuBridge {
     /// 宿主注入的取弹幕闭包。用 nonisolated(unsafe) 因为它是纯值闭包、只写一次，且播放器跨 actor 读取。
     nonisolated(unsafe) public static var provider: Provider?
 
+    /// 宿主注入的手动选源闭包。nil 表示宿主没有手动选源 UI。
+    nonisolated(unsafe) public static var manualPicker: ManualPicker?
+
     /// 宿主调用：装上弹幕能力。传入 nil 可移除。
-    public static func install(_ provider: Provider?) {
+    public static func install(_ provider: Provider?, manualPicker: ManualPicker? = nil) {
         self.provider = provider
-        isAvailable = provider != nil
+        self.manualPicker = manualPicker
+        isAvailable = provider != nil || manualPicker != nil
+    }
+
+    /// 播放器弹幕设置面板据此决定是否显示「手动选源」入口。
+    public static var canPickManually: Bool { manualPicker != nil }
+
+    /// 宿主手动选完集后回填轨道给播放器。
+    public static func submitManual(_ feed: IDuanJuDanmakuFeed?) {
+        Task { @MainActor in IDuanJuDanmakuManualStore.shared.submit(feed) }
     }
 }
