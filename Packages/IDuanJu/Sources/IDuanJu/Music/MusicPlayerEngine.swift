@@ -351,6 +351,12 @@ final class MusicPlayerEngine: ObservableObject {
         removeFromQueue(at: idx)
     }
 
+    /// 只收起迷你条，音乐继续播放。
+    func hideMiniBar() {
+        miniBarDismissed = true
+    }
+
+    /// 收起迷你条并停止播放。
     func dismissMiniBar() {
         pauseImmediate()
         miniBarDismissed = true
