@@ -394,6 +394,17 @@ struct MusicNowPlayingView: View {
                 .allowsHitTesting(showLyrics)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            // 左右滑切歌：只挂在这一块（不含底部进度条），横滑主导才触发，按钮点击不受影响。
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 40)
+                    .onEnded { value in
+                        let dx = value.translation.width
+                        guard abs(dx) > 70, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if dx < 0 { player.nextTrack() } else { player.previousTrack() }
+                    }
+            )
             .animation(.easeOut(duration: 0.16), value: showLyrics)
 
             // Track Info + QualityBadge
@@ -1155,14 +1166,19 @@ private struct NowPlayingLyricsStage: View, Equatable {
                                                 .foregroundStyle(.white.opacity(isCurrent ? 0.68 : textAlpha * 0.72))
                                         }
                                     }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                                 .buttonStyle(.plain)
                                 .id(line.id)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 24)
                         .padding(.vertical, 120)
+                        .background(
+                            Color.clear
+                                .contentShape(Rectangle())
+                                .onTapGesture { onCloseToCover?() }
+                        )
                     }
                     .onAppear {
                         if isVisible {
