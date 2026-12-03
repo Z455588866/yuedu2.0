@@ -10,6 +10,9 @@ struct PluginSubscriptionDetailView: View {
     @State private var pending: PendingInstall?
     @State private var message: String?
     @State private var busy = false
+    /// 点击已安装插件时弹出的操作对象（卸载 / 重装）。
+    @State private var actionEntry: PluginSubscription.Entry?
+    @State private var showsActions = false
 
     enum Filter: String, CaseIterable {
         case all, notInstalled, updateAvailable, installed
@@ -63,7 +66,7 @@ struct PluginSubscriptionDetailView: View {
                             statusBadge(entry)
                         }
                         .contentShape(Rectangle())
-                        .onTapGesture { Task { await install(entry) } }
+                        .onTapGesture { tap(entry) }
                     }
                 }
                 Section {
@@ -94,6 +97,23 @@ struct PluginSubscriptionDetailView: View {
                 }
             }
         }
+        .confirmationDialog(
+            actionEntry.map { String(format: localized("管理 %@"), $0.name) } ?? localized("插件操作"),
+            isPresented: $showsActions,
+            titleVisibility: .visible,
+            presenting: actionEntry
+        ) { entry in
+            Button(localized("卸载这个插件"), role: .destructive) {
+                store.uninstall(entry.id)
+                message = String(format: localized("已卸载 %@"), entry.name)
+            }
+            Button(localized("重新安装 / 更新")) {
+                Task { await install(entry) }
+            }
+            Button(localized("取消"), role: .cancel) {}
+        } message: { entry in
+            Text(String(format: localized("卸载后需要重新安装才能使用 %@。"), entry.name))
+        }
         .onAppear { sub = store.subscriptions.first { $0.url == subscriptionURL } }
     }
 
@@ -116,6 +136,16 @@ struct PluginSubscriptionDetailView: View {
             }
         } else {
             Text(localized("未安装")).font(DSFont.caption).foregroundStyle(DSColor.textSecondary)
+        }
+    }
+
+    /// 已安装 → 弹操作菜单（卸载 / 重装）；未安装 → 直接准备安装。
+    private func tap(_ entry: PluginSubscription.Entry) {
+        if store.plugin(entry.id) != nil {
+            actionEntry = entry
+            showsActions = true
+        } else {
+            Task { await install(entry) }
         }
     }
 
