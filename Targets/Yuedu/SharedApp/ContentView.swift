@@ -21,6 +21,8 @@ struct ContentView: View {
     /// screen's own (`RootTabBarVisibility`).
     @StateObject private var rootTabBar = RootTabBarVisibility()
     @State private var selectedRootTab: RootTabItem = .explore
+    /// 长按底栏「探索」弹出的三面切换器（猫元 / 短剧影视 / 音乐），maintainer 2026-12-03。
+    @State private var showsExploreSwitcher = false
     /// 新手導覽: up at a device's first launch, and again from 設定 → 關於.
     @State private var onboarding = OnboardingState()
     /// A keyword a book source handed back via `java.searchBook`, or a detail page's author,
@@ -41,6 +43,11 @@ struct ContentView: View {
 
     private var effectiveColorScheme: ColorScheme {
         gs.effectiveAppearanceColorScheme(systemColorScheme: colorScheme)
+    }
+
+    /// 「探索」在底栏里的位置。读者可以隐藏 / 排序 tab，所以按当前顺序算，而不是写死 0。
+    private var exploreTabIndex: Int {
+        gs.visibleRootTabs.firstIndex(of: .explore) ?? 0
     }
 
     /// The one `.preferredColorScheme` in the app: an outer one overrides any a screen sets
@@ -107,6 +114,20 @@ struct ContentView: View {
         GlobalAppTypography.activate(postScriptName: drawnGlobalFont, boldText: isBoldTextOn)
         return tabView
         .environment(\.rootTabBarVisibility, rootTabBar)
+        // 长按底栏「探索」图标：弹出猫元 / 短剧影视 / 音乐，原地切换探索页的面。
+        .background {
+            RootTabBarLongPressCatcher(tabIndex: exploreTabIndex) {
+                withAnimation(DSAnimation.standard) { showsExploreSwitcher = true }
+            }
+        }
+        .overlay {
+            if showsExploreSwitcher {
+                ExploreSurfaceSwitcher {
+                    withAnimation(DSAnimation.standard) { showsExploreSwitcher = false }
+                }
+                .zIndex(20)
+            }
+        }
         // For 關於's 新手導覽, and the tabs that open the page a start names.
         .environment(onboarding)
         // 外觀主題's 淺色／深色 preview is for 外觀主題; another tab is not previewing.
