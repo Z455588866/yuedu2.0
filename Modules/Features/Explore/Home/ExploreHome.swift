@@ -125,7 +125,8 @@ private struct ExploreHomeRoot: View {
         case .drama:
             IDuanJuDramaPortal()
         case .music:
-            IDuanJuMusicPortal()
+            // 长按底栏切出的主界面：等同独立 App 的根 tab，不显示返回箭头。
+            IDuanJuMusicPortal(isRootTab: true)
         }
     }
 
