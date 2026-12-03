@@ -100,7 +100,6 @@ public struct IDuanJuMusicPortal: View {
 /// 即可获得：有歌在播时的迷你播放条 + 点开后的全屏播放页。
 /// 独立 App 里这两者由 RootTabView 挂载；嵌入模式必须显式挂，否则「只出声、看不见播放器」。
 public struct IDuanJuMusicSurface: ViewModifier {
-    @ObservedObject private var player = MusicPlayerEngine.shared
     /// 迷你条距离安全区底部的间距。宿主底部有 Tab 栏（约 49pt）时必须让它让开，
     /// 否则整条会压住「首页 / 书架 / 设置」这些按键（2026-12-03 反馈）。
     private let bottomInset: CGFloat
@@ -110,19 +109,32 @@ public struct IDuanJuMusicSurface: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) {
-                if player.shouldShowGlobalMiniBar {
-                    MusicMiniPlayerBar()
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, bottomInset)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+        // 观察放在这一层，不放在 ViewModifier 上：播放引擎每 0.25 秒更新一次进度，
+        // 挂在 modifier 上时每次 tick 都会把宿主整棵根视图（包括短剧那一整棵大页面）算一遍，
+        // 从 i短剧 切到别的界面就卡住了（2026-12-03 反馈）。现在只重建这一层。
+        content.overlay(alignment: .bottom) {
+            MusicSurfaceLayer(bottomInset: bottomInset)
+        }
+    }
+}
+
+private struct MusicSurfaceLayer: View {
+    @ObservedObject private var player = MusicPlayerEngine.shared
+    let bottomInset: CGFloat
+
+    var body: some View {
+        Group {
+            if player.shouldShowGlobalMiniBar {
+                MusicMiniPlayerBar()
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, bottomInset)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .animation(.easeInOut(duration: 0.25), value: player.shouldShowGlobalMiniBar)
-            .fullScreenCover(isPresented: $player.showFullPlayer) {
-                MusicNowPlayingView()
-            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: player.shouldShowGlobalMiniBar)
+        .fullScreenCover(isPresented: $player.showFullPlayer) {
+            MusicNowPlayingView()
+        }
     }
 }
 
