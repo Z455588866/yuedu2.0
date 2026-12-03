@@ -77,8 +77,54 @@ struct CopiedFileImporter: UIViewControllerRepresentable {
             isPresenting = false
             parent.isPresented = false
             guard !urls.isEmpty else { return }
-            parent.onCompletion(Self.copyToSandbox(urls))
+            let secured = urls.map { ($0, $0.startAccessingSecurityScopedResource()) }
+            // Copying off the main thread is the whole point. A file that lives in iCloud and
+            // has no local copy yet makes `copyItem` sit there until the system finishes
+            // downloading it — on the main thread that is an App that answers nothing for
+            // minutes and is then killed by the watchdog (导入书源 / 导入模组 / 导入音源,
+            // reported 2026-12-03). The security scope is held by the process, not the thread:
+            // it is opened here and closed once the copy is done.
+            let callback = PickCallback(parent.onCompletion)
+            Self.copyQueue.async {
+                // Split into sendable pieces: `Result`'s failure side is `any Error`.
+                let outcome = Self.copyToSandbox(urls)
+                let copies: [URL]
+                let failure: String?
+                switch outcome {
+                case .success(let value): copies = value; failure = nil
+                case .failure(let error): copies = []; failure = error.localizedDescription
+                }
+                DispatchQueue.main.async {
+                    for (url, opened) in secured where opened {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                    if let failure {
+                        callback.run(.failure(NSError(
+                            domain: "CopiedFileImporter", code: 1,
+                            userInfo: [NSLocalizedDescriptionKey: failure]
+                        )))
+                    } else {
+                        callback.run(.success(copies))
+                    }
+                }
+            }
         }
+
+        /// Carries the picker's callback across the copy hop. The callback type predates strict
+        /// concurrency and is only ever invoked on the main thread, as before.
+        private final class PickCallback: @unchecked Sendable {
+            let run: (Result<[URL], Error>) -> Void
+
+            init(_ run: @escaping (Result<[URL], Error>) -> Void) {
+                self.run = run
+            }
+        }
+
+        /// Off the main thread: the copy can wait on an iCloud download.
+        private static let copyQueue = DispatchQueue(
+            label: "com.yuedu.copiedFileImporter.copy",
+            qos: .userInitiated
+        )
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
             isPresenting = false
