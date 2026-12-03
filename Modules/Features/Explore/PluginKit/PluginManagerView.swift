@@ -79,7 +79,9 @@ struct PluginManagerView: View {
             if !store.subscriptions.isEmpty {
                 Section(localized("订阅")) {
                     ForEach(store.subscriptions) { sub in
-                        NavigationLink(value: "sub::\(sub.url)") {
+                        NavigationLink {
+                            PluginSubscriptionDetailView(subscriptionURL: sub.url)
+                        } label: {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
                                     Image(systemName: "rss.fill").foregroundStyle(DSColor.accent)
@@ -107,7 +109,9 @@ struct PluginManagerView: View {
             if !filteredRows.isEmpty {
                 Section(localized("已安装插件")) {
                     ForEach(filteredRows) { rec in
-                        NavigationLink(value: rec.id) {
+                        NavigationLink {
+                            PluginDetailView(pluginID: rec.id)
+                        } label: {
                             HStack(spacing: 12) {
                                 Toggle(isOn: Binding(
                                     get: { rec.enabled },
@@ -179,13 +183,6 @@ struct PluginManagerView: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-            }
-        }
-        .navigationDestination(for: String.self) { id in
-            if id.hasPrefix("sub::") {
-                PluginSubscriptionDetailView(subscriptionURL: String(id.dropFirst(5)))
-            } else {
-                PluginDetailView(pluginID: id)
             }
         }
         .copiedFileImporter(
