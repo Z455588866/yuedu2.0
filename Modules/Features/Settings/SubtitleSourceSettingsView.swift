@@ -236,31 +236,42 @@ struct SubtitleSourceSettingsView: View {
     }
 
     private func handleImport(_ result: Result<[URL], any Error>) {
-        do {
-            let urls = try result.get()
-            var accepted = 0
-            for url in urls {
-                let secured = url.startAccessingSecurityScopedResource()
-                defer { if secured { url.stopAccessingSecurityScopedResource() } }
-                guard let data = try? Data(contentsOf: url),
-                      let cues = try? SubtitleService.parse(data: data), !cues.isEmpty else { continue }
-                let meta = SubtitleService.metadata(fromFileName: url.lastPathComponent)
-                let entry = SubtitleEntry(
-                    id: UUID().uuidString,
-                    name: url.lastPathComponent,
-                    title: meta.title,
-                    episode: meta.episode,
-                    cues: cues
-                )
-                store.import([entry])
-                accepted += 1
-            }
-            importMessage = accepted > 0
-                ? String(format: localized("已导入 %d 个字幕"), accepted)
-                : localized("未找到有效字幕")
-        } catch {
+        switch result {
+        case .failure(let error):
             importMessage = "\(localized("导入失败")): \(error.localizedDescription)"
+        case .success(let urls):
+            Task { await importFiles(urls) }
         }
+    }
+
+    /// Reads each picked file off the main thread — a file in iCloud that has not been
+    /// downloaded yet makes `Data(contentsOf:)` wait, and that wait on the main thread froze
+    /// the App (导入字幕/音源文件, reported 2026-12-03).
+    @MainActor
+    private func importFiles(_ urls: [URL]) async {
+        var accepted = 0
+        for url in urls {
+            let secured = url.startAccessingSecurityScopedResource()
+            let data = await Task.detached(priority: .userInitiated) { () -> Data? in
+                try? Data(contentsOf: url)
+            }.value
+            if secured { url.stopAccessingSecurityScopedResource() }
+            guard let data,
+                  let cues = try? SubtitleService.parse(data: data), !cues.isEmpty else { continue }
+            let meta = SubtitleService.metadata(fromFileName: url.lastPathComponent)
+            let entry = SubtitleEntry(
+                id: UUID().uuidString,
+                name: url.lastPathComponent,
+                title: meta.title,
+                episode: meta.episode,
+                cues: cues
+            )
+            store.import([entry])
+            accepted += 1
+        }
+        importMessage = accepted > 0
+            ? String(format: localized("已导入 %d 个字幕"), accepted)
+            : localized("未找到有效字幕")
     }
 
     private func applyPaste() {
