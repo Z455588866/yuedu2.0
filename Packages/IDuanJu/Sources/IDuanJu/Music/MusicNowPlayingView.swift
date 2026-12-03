@@ -13,6 +13,8 @@ struct MusicMiniPlayerBar: View {
     @Environment(\.colorScheme) private var scheme
     /// true = 收起成右下角小胶囊。
     @State private var collapsed = false
+    /// 长按后弹出的关闭选择。
+    @State private var showCloseDialog = false
 
     var body: some View {
         Group {
@@ -25,6 +27,13 @@ struct MusicMiniPlayerBar: View {
             }
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.84), value: collapsed)
+        .confirmationDialog("关闭迷你播放条", isPresented: $showCloseDialog, titleVisibility: .visible) {
+            Button("关闭，继续播放") { player.hideMiniBar() }
+            Button("关闭并停止播放", role: .destructive) { player.dismissMiniBar() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("继续播放：只收起这条播放控制；停止播放：音乐也一起停。")
+        }
     }
 
     // MARK: 完整条
@@ -107,7 +116,7 @@ struct MusicMiniPlayerBar: View {
                 .gesture(upSwipeGesture)
                 .onLongPressGesture(minimumDuration: 0.55) {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    player.dismissMiniBar()
+                    showCloseDialog = true
                 }
         }
     }
@@ -145,7 +154,7 @@ struct MusicMiniPlayerBar: View {
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.55).onEnded { _ in
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                player.dismissMiniBar()
+                showCloseDialog = true
             }
         )
         .frame(maxWidth: .infinity, alignment: .trailing)
