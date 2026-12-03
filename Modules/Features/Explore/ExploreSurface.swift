@@ -82,7 +82,7 @@ final class ExploreTabPadUIView: UIView {
 
     /// 探索格以外一律返回 nil，触摸穿透到系统底栏（点击、滑动都不受影响）。
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard slotFrame.contains(point), point(inside: point, with: event) else { return nil }
+        guard slotFrame.contains(point), super.point(inside: point, with: event) else { return nil }
         return super.hitTest(point, with: event)
     }
 
