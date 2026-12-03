@@ -129,6 +129,12 @@ final class PluginStore: ObservableObject {
         if let data = try? Data(contentsOf: indexURL), let list = try? JSONDecoder().decode([InstalledPlugin].self, from: data) { plugins = list }
         subscriptions = d.data(forKey: Self.subsKey).flatMap { try? JSONDecoder().decode([PluginSubscription].self, from: $0) } ?? []
         publish()
+        NotificationCenter.default.addObserver(
+            forName: Notification.Name("tv.pluginStore.didChange"), object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self, (note.object as AnyObject?) !== self else { return }
+            Task { @MainActor in self.reloadFromDisk() }
+        }
         #if DEBUG
         DebugPlugins.seedIfRequested(self)
         #endif
@@ -144,6 +150,10 @@ final class PluginStore: ObservableObject {
     private func save() {
         if let data = try? JSONEncoder().encode(plugins) { try? data.write(to: indexURL, options: .atomic) }
         publish()
+        // 本工程有两份 PluginStore（宿主 Modules 一份、IDuanJu 模块一份），
+        // 内存各自独立但共用同一个 index.json。广播变更让另一份立即重载，
+        // 否则插件更新/卸载后，播放链路仍拿着旧脚本，必须杀进程重启才生效。
+        NotificationCenter.default.post(name: Notification.Name("tv.pluginStore.didChange"), object: self)
     }
 
     func reloadFromDisk() {
@@ -157,6 +167,9 @@ final class PluginStore: ObservableObject {
         subscriptions = d.data(forKey: Self.subsKey).flatMap { try? JSONDecoder().decode([PluginSubscription].self, from: $0) } ?? []
         publish()
         ActorRankStore.shared.invalidate()
+        // 看板（首页短剧卡片）是纯内存缓存，插件换版后必须整体清掉，
+        // 否则要杀进程才会重新拉取，表现为「更新了插件但首页还是旧数据」。
+        BoardCache.shared.clearAll()
     }
 
     func plugin(_ id: String) -> InstalledPlugin? { plugins.first { $0.id == id } }
