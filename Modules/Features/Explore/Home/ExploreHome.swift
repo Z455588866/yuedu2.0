@@ -232,17 +232,22 @@ private struct ExploreHomeRoot: View {
         NavigationStack(path: $path) {
             if tabModel.isLoaded {
                 ZStack {
-                    // 换面时底栏那一格本身会被重建（`RootTabSlot` 的 identity 跟着面走），
-                    // 所以这里只画当前面，不必再留一份透明的探索页：留着反而是每次换面
-                    // 都白建一遍探索首页。
-                    if surface == .home {
-                        home
-                            // 探索自己的工具栏只在探索面出现，否则它会盖在猫元 / 音乐的自绘页头上。
-                            .toolbar { toolbar }
-                            // 编辑首页 hides the tab bar while the home is being edited, as 书架's
-                            // 选取 does, and its ＋ takes the bar's place (maintainer, 2026-10-17).
-                            .hidesRootTabBar(showsEditorBars, hasBottomBar: true)
-                    } else {
+                    // 探索页留在树里（透明而非移除）：切到猫元 / 短剧 / 音乐再切回来，滚动
+                    // 位置、编辑首页的进度、已经拉过的栏目都还在。换面只是把它盖住，不是把它
+                    // 删掉（maintainer, 2026-12-03）。
+                    home
+                        .opacity(surface == .home ? 1 : 0)
+                        .allowsHitTesting(surface == .home)
+                        .accessibilityHidden(surface != .home)
+                        // 探索自己的工具栏只在探索面出现，否则它会盖在猫元 / 音乐的自绘页头上。
+                        .toolbar {
+                            if surface == .home { toolbar }
+                        }
+                        // 编辑首页 hides the tab bar while the home is being edited, as 书架's
+                        // 选取 does, and its ＋ takes the bar's place (maintainer, 2026-10-17).
+                        .hidesRootTabBar(showsEditorBars && surface == .home, hasBottomBar: true)
+
+                    if surface != .home {
                         surfaceContent
                             .transition(.opacity)
                     }
