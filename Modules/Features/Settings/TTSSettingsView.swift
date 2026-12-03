@@ -864,8 +864,19 @@ struct TTSSettingsView: View {
             }
         }
 
+        // Read off the main thread: a voice source picked from iCloud Drive that has no local
+        // copy makes `Data(contentsOf:)` wait for the download, freezing the App meanwhile
+        // (落雪音源 导入, reported 2026-12-03).
+        let read = await Task.detached(priority: .userInitiated) { () -> (Data?, String?) in
+            do { return (try Data(contentsOf: fileURL), nil) }
+            catch { return (nil, error.localizedDescription) }
+        }.value
+
+        guard let data = read.0 else {
+            sourceImportMessage = String(format: localized("无法读取语音源档案：%@"), read.1 ?? "")
+            return
+        }
         do {
-            let data = try Data(contentsOf: fileURL)
             queueSourceReview(try TTSSourceJSONParser.parse(data: data))
         } catch {
             sourceImportMessage = String(format: localized("无法读取语音源档案：%@"), error.localizedDescription)
