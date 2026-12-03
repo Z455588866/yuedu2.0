@@ -23,6 +23,8 @@ struct ContentView: View {
     @State private var selectedRootTab: RootTabItem = .explore
     /// 长按底栏「探索」弹出的三面切换器（猫元 / 短剧影视 / 音乐），maintainer 2026-12-03。
     @State private var showsExploreSwitcher = false
+    /// 探索页当前的面：底栏「探索」这一格的图标与标题跟着它变。
+    @ObservedObject private var exploreSurface = ExploreSurfaceStore.shared
     /// 新手導覽: up at a device's first launch, and again from 設定 → 關於.
     @State private var onboarding = OnboardingState()
     /// A keyword a book source handed back via `java.searchBook`, or a detail page's author,
@@ -133,6 +135,10 @@ struct ContentView: View {
         // 外觀主題's 淺色／深色 preview is for 外觀主題; another tab is not previewing.
         .onChange(of: selectedRootTab, initial: true) { _, _ in
             gs.endAppearanceSlotPreview()
+        }
+        // 长按底栏选了另一面：把读者带回探索 tab，否则在别的 tab 上选完看不到变化。
+        .onChange(of: exploreSurface.surface) { _, _ in
+            if selectedRootTab != .explore { selectedRootTab = .explore }
         }
         // 出廠的劍來主題不再在啟動時自動鋪開：它現在是「外觀主題 › 自訂主題」裡的一張卡，
         // 開通會員後點它才匯入（`BuiltInAppearanceTheme.install`）。
@@ -416,7 +422,17 @@ struct ContentView: View {
 
     @ViewBuilder
     private func rootTabItemLabel(for tab: RootTabItem) -> some View {
-        if let renderedIcon = RootTabIconRenderer.customIcon(
+        // 探索面切到猫元 / 短剧影视 / 音乐时，底栏这一格跟着换成对应图标和标题（maintainer,
+        // 2026-12-03：点完图标就完全切换成那个界面，可以常驻）。自定义图标只管探索面本身。
+        if tab == .explore, exploreSurface.surface != .home {
+            let surface = exploreSurface.surface
+            if shouldHideRootTabLabels {
+                Label(surface.title, systemImage: surface.symbol)
+                    .labelStyle(.iconOnly)
+            } else {
+                Label(surface.title, systemImage: surface.symbol)
+            }
+        } else if let renderedIcon = RootTabIconRenderer.customIcon(
             for: tab,
             colorScheme: effectiveColorScheme,
             pointSize: CGFloat(
