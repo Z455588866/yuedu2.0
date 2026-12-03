@@ -25,6 +25,7 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
         view.coordinator = context.coordinator
+        context.coordinator.startGuarding()
         return view
     }
 
@@ -32,6 +33,10 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
         context.coordinator.tabIndex = tabIndex
         context.coordinator.onLongPress = onLongPress
         context.coordinator.attach(in: uiView.window)
+    }
+
+    static func dismantleUIView(_ uiView: TouchlessView, coordinator: Coordinator) {
+        coordinator.stopGuarding()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -54,22 +59,55 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
         private weak var tabBar: UITabBar?
         private var recognizer: UILongPressGestureRecognizer?
         private var buttonGestures: [(UIControl, UILongPressGestureRecognizer)] = []
-        private var attempts = 0
+        private var guardTimer: Timer?
         private var didLogAttach = false
 
-        /// 找到窗口里的 tab bar 并挂上手势；找不到就稍后再试。
+        /// 一直守候，直到底栏真的被挂上并且还活着。
+        ///
+        /// 之前是「试 25 次，试不到就算了」，结果窗口还没建好就永久放弃 —— 长按彻底没反应。
+        /// 这里改成常驻的低频巡检：挂好了就每 0.35 秒做一次 O(1) 的健康检查，
+        /// 发现底栏被 TabView 重建（按钮换了、view 不在窗口里）就立刻重挂。
+        func startGuarding() {
+            guard guardTimer == nil else { return }
+            let timer = Timer(timeInterval: 0.35, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.attach(in: self.hostWindow)
+                }
+            }
+            // .common：滚动／手势跟踪期间也别停，否则拖表的时候巡检断掉。
+            RunLoop.main.add(timer, forMode: .common)
+            guardTimer = timer
+        }
+
+        func stopGuarding() {
+            guardTimer?.invalidate()
+            guardTimer = nil
+            detach()
+        }
+
+        /// 挂上之后的手势还在不在、按钮还是不是同一批。
+        private var isAttachHealthy: Bool {
+            guard let bar = tabBar, bar.window != nil else { return false }
+            if let recognizer { return recognizer.view != nil }
+            guard !buttonGestures.isEmpty else { return false }
+            for (button, gesture) in buttonGestures {
+                if button.window == nil || gesture.view == nil { return false }
+            }
+            return Self.sortedControls(in: bar).count == buttonGestures.count
+        }
+
+        /// 找到窗口里的 tab bar 并挂上手势。
         /// `TabView` 在 iOS 17 换 tab 集合时会整棵重建，所以窗口或 tab bar 变了要重新挂。
         func attach(in window: UIWindow?) {
             if let window { hostWindow = window }
-            guard let window = hostWindow ?? Self.keyWindow() else { scheduleRetry(); return }
-            hostWindow = window
-            guard let bar = Self.tabBar(in: window) else { scheduleRetry(); return }
 
-            // 已经挂在这条栏（且手势还在）就不用重来。
-            if tabBar === bar, bar.window === window,
-               recognizer != nil || !buttonGestures.isEmpty {
-                return
-            }
+            // 已经挂好且没被动过 —— O(1) 直接走人，巡检每 0.35 秒调一次也不心疼。
+            if isAttachHealthy { return }
+
+            guard let window = hostWindow ?? Self.keyWindow() else { return }
+            hostWindow = window
+            guard let bar = Self.tabBar(in: window) else { return }
 
             detach()
 
@@ -87,7 +125,6 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
                 }
             }
             tabBar = bar
-            attempts = 0
             if !didLogAttach {
                 didLogAttach = true
                 AppLogger.render("tab bar long press attached",
@@ -111,16 +148,6 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
             gesture.cancelsTouchesInView = false
             gesture.delaysTouchesBegan = false
             return gesture
-        }
-
-        private func scheduleRetry() {
-            guard attempts < 25 else { return }
-            attempts += 1
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                guard let self else { return }
-                self.attach(in: self.hostWindow)
-            }
         }
 
         @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
