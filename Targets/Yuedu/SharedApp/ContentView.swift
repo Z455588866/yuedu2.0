@@ -129,6 +129,8 @@ struct ContentView: View {
                         withAnimation(DSAnimation.standard) { showsExploreSwitcher = true }
                     }
                 )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .ignoresSafeArea()
                 .allowsHitTesting(!showsExploreSwitcher)
             }
         }

@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import UIKit
 
 /// 探索页的四个「面」：默认探索页、猫元、短剧影视、音乐。
 ///
@@ -35,56 +36,112 @@ enum ExploreSurface: String, CaseIterable, Identifiable {
     }
 }
 
-/// 盖在系统底栏「探索」那一格上的透明触摸层。
+/// 盖在底栏之上、只在「探索」那一格接收触摸的透明 UIView（Telegram 式做法）。
 ///
-/// 为什么不往 `UITabBar` 挂手势：iOS 会把 `UITabBarButton`（及其内部两层 UIControl）
-/// 的触摸吃掉，挂在上面的 `UILongPressGestureRecognizer` 能 add 成功、却永远收不到
-/// `fired`（诊断日志实证：`attached` 打了、`fired` 一次没有）。合法且稳定的做法是
-/// 在 TabView 之上盖一层透明视图，只占探索那一格，自己收点击与长按：
-/// - 点击 → 切到探索 tab（和原生点按行为一致）
-/// - 长按 → 弹出切换面板
+/// 为什么不往系统 `UITabBarButton` 挂手势：iOS 会把它的触摸吃掉，recognizer 能 add
+/// 成功却永远收不到 fired（诊断日志实证：attached 有、fired 没有）。也不用 SwiftUI
+/// `Color.clear` + onTapGesture：它进 SwiftUI 的布局/命中系统，探索页卡片多就点谁都卡。
 ///
-/// 底栏仍是系统绘制的，没有自绘、没有改外观；其它格子不被覆盖，行为不变。
-///
-/// 性能要点：不用 GeometryReader。它要读整个 TabView 的尺寸，探索页卡片/图片多，
-/// 每次布局都会重算，实测点底栏变卡（用户对比旧包确认）。改用 UIScreen 宽度直接算
-/// 格子位置，覆盖层是一张固定尺寸的透明视图，不参与 TabView 的布局测量。
-struct ExploreTabLongPressPad: View {
+/// 正解是铺一层自己的透明 view，重写 `hitTest`：只有探索那一格返回自己，其余一律
+/// 返回 nil 穿透给底下的系统底栏 —— 所以点其它图标、底部左右滑动全部走系统原生，
+/// 行为和性能都不变。tap / 长按用 UIKit 原生 recognizer 挂在自己身上，短按立即响应、
+/// 长按 0.45 秒弹面板，不进 SwiftUI 手势系统。
+final class ExploreTabPadUIView: UIView {
+    var onTap: (() -> Void)?
+    var onLongPress: (() -> Void)?
+    var tabCount: Int = 1
+    var tabIndex: Int = 0
+
+    private var slotFrame: CGRect = .zero
+    /// 长按抬手后系统可能补发一次 tap；记录长按时刻，短时间内吞掉这个补发。
+    private var lastLongPressTime: TimeInterval = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = true
+
+        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(handleHold(_:)))
+        hold.minimumPressDuration = 0.45
+        addGestureRecognizer(tap)
+        addGestureRecognizer(hold)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        refreshSlotFrame()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        refreshSlotFrame()
+    }
+
+    /// 探索格以外一律返回 nil，触摸穿透到系统底栏（点击、滑动都不受影响）。
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard slotFrame.contains(point), point(inside: point, with: event) else { return nil }
+        return super.hitTest(point, with: event)
+    }
+
+    /// 用系统 tabBar 的真实 frame 换算探索格；拿不到时兜底贴底等分。
+    private func refreshSlotFrame() {
+        let count = CGFloat(max(tabCount, 1))
+        let idx = CGFloat(max(tabIndex, 0))
+        guard let window = window,
+              let bar = Self.findTabBar(in: window),
+              let barSuper = bar.superview else {
+            let w = bounds.width / count
+            slotFrame = CGRect(x: w * idx, y: bounds.maxY - 60, width: w, height: 60)
+            return
+        }
+        let barFrame = convert(bar.frame, from: barSuper)
+        let w = barFrame.width / count
+        slotFrame = CGRect(x: barFrame.minX + w * idx, y: barFrame.minY,
+                           width: w, height: barFrame.height)
+    }
+
+    private static func findTabBar(in view: UIView) -> UITabBar? {
+        if let bar = view as? UITabBar { return bar }
+        for sub in view.subviews {
+            if let bar = findTabBar(in: sub) { return bar }
+        }
+        return nil
+    }
+
+    @objc private func handleTap() {
+        // 长按抬手后 0.8 秒内的补发 tap 吞掉，别把刚弹出的面板又切回去。
+        if Date.timeIntervalSinceReferenceDate - lastLongPressTime < 0.8 { return }
+        onTap?()
+    }
+
+    @objc private func handleHold(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began else { return }
+        lastLongPressTime = Date.timeIntervalSinceReferenceDate
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        onLongPress?()
+    }
+}
+
+/// 把原生触摸层桥接进 SwiftUI。frame 由 overlay 给成铺满，命中范围由 hitTest 收窄到一格。
+struct ExploreTabLongPressPad: UIViewRepresentable {
     let tabCount: Int
     let tabIndex: Int
     let onTap: () -> Void
     let onLongPress: () -> Void
 
-    /// 只占探索那一格：宽度 = 屏宽 / 可见 tab 数，左边缘 = tabIndex × 格宽。
-    /// 用 UIScreen 一次算出固定值，不读 GeometryReader 的 size。
-    private var slotWidth: CGFloat {
-        UIScreen.main.bounds.width / CGFloat(max(tabCount, 1))
+    func makeUIView(context: Context) -> ExploreTabPadUIView {
+        ExploreTabPadUIView(frame: .zero)
     }
-    private var slotX: CGFloat {
-        slotWidth * CGFloat(max(tabIndex, 0))
-    }
-    /// UITabBar 可点击高度约 49pt；多给一些把 home indicator 安全区也盖住。
-    private let barHeight: CGFloat = 83
 
-    var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .frame(width: slotWidth, height: barHeight)
-            // 跟原来 GeometryReader 版同一位置：格中心 x、离屏幕底 barHeight/2。
-            // 坐标来自 UIScreen 常量，不读布局，探索页重绘时不参与测量。
-            .position(
-                x: slotX + slotWidth / 2,
-                y: UIScreen.main.bounds.height - barHeight / 2
-            )
-            // tap 是主手势、立即响应；长按需按住 0.45 秒才触发，两者并行不互相等待。
-            .onTapGesture(perform: onTap)
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration: 0.45)
-                    .onEnded { _ in
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        onLongPress()
-                    }
-            )
+    func updateUIView(_ view: ExploreTabPadUIView, context: Context) {
+        view.tabCount = tabCount
+        view.tabIndex = tabIndex
+        view.onTap = onTap
+        view.onLongPress = onLongPress
+        view.setNeedsLayout()
     }
 }
 
