@@ -102,15 +102,18 @@ struct MusicMiniPlayerBar: View {
         .padding(.trailing, 4)
         .frame(height: 54)
         .background {
-            // 手势只挂在背景层：按钮在上层，点击不会被拖动/长按吃掉。
             YMDockSurface(shape: Capsule(style: .continuous))
-                .contentShape(Capsule(style: .continuous))
-                .gesture(dragGesture)
-                .onLongPressGesture(minimumDuration: 0.55) {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    player.dismissMiniBar()
-                }
         }
+        .contentShape(Capsule(style: .continuous))
+        // 手势挂在外层 + simultaneousGesture：整条任意位置都能拖、能长按关闭，
+        // 且不会像 .gesture 那样把按钮点击抢掉（2026-12-03 反馈长按关不掉）。
+        .simultaneousGesture(dragGesture)
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                player.dismissMiniBar()
+            }
+        )
         .offset(x: dragX)
     }
 
@@ -142,12 +145,14 @@ struct MusicMiniPlayerBar: View {
         .frame(height: 42)
         .background {
             YMDockSurface(shape: Capsule(style: .continuous))
-                .contentShape(Capsule(style: .continuous))
-                .onLongPressGesture(minimumDuration: 0.55) {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    player.dismissMiniBar()
-                }
         }
+        .contentShape(Capsule(style: .continuous))
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                player.dismissMiniBar()
+            }
+        )
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
