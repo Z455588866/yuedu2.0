@@ -82,9 +82,24 @@ struct MusicMiniPlayerBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("music_mini_next")
+
+            // 显式「收起」按钮：拖动区域被按钮占满时几乎拖不到，给一个一眼可见的入口。
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) { collapsed = true }
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(YMTheme.secondary(scheme))
+                    .frame(width: 30, height: 40)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("收起播放条")
+            .accessibilityIdentifier("music_mini_collapse")
         }
         .padding(.leading, 8)
-        .padding(.trailing, 6)
+        .padding(.trailing, 4)
         .frame(height: 54)
         .background {
             // 手势只挂在背景层：按钮在上层，点击不会被拖动/长按吃掉。
