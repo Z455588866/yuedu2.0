@@ -153,14 +153,19 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
         @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
             guard gesture.state == .began, let bar = tabBar else { return }
 
-            var pressed: Int?
-            if let button = gesture.view as? UIControl {
-                pressed = Self.sortedControls(in: bar).firstIndex { $0 === button }
-            }
-            if pressed == nil {
-                pressed = Self.tabIndex(at: gesture.location(in: bar), in: bar)
-            }
-            guard let pressed, pressed == tabIndex else { return }
+            // 只按落点坐标等分判断第几格，绝不按控件序号。
+            // iOS 17 的每个 UITabBarButton 里有两层 UIControl，sortedControls 抓到 10 个
+            // （5 个 tab × 2）；按控件 index 算会把「探索」算成 1，永远匹配不上 tabIndex=0，
+            // 表现就是长按完全没反应 —— 这正是上一版实际发生的事。
+            let location = gesture.location(in: bar)
+            let count = bar.items?.count ?? 0
+            guard count > 0, bar.bounds.width > 0 else { return }
+            let slot = bar.bounds.width / CGFloat(count)
+            let pressed = min(max(Int(location.x / slot), 0), count - 1)
+
+            AppLogger.render("tab bar long press fired",
+                             context: ["pressed": pressed, "want": tabIndex, "items": count])
+            guard pressed == tabIndex else { return }
 
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             onLongPress?()
