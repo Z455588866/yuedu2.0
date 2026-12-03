@@ -82,10 +82,16 @@ public struct IDuanJuDramaPortal: View {
 
 /// i短剧「音乐」首页（发现 / 排行 / 典藏 / 曲库）。挂在宿主 NavigationStack 内使用。
 public struct IDuanJuMusicPortal: View {
-    public init() {}
+    /// 作为长按底栏切出的主界面时为 true：去掉左上角返回箭头那一行。
+    /// 作为旧的二级路由页（PluginMusicPortalRoute）时为默认的 false，保留返回键。
+    private let isRootTab: Bool
+
+    public init(isRootTab: Bool = false) {
+        self.isRootTab = isRootTab
+    }
 
     public var body: some View {
-        MusicHomeView(isRootTab: false)
+        MusicHomeView(isRootTab: isRootTab)
             .tint(STVTheme.accent)
             .routes()
             .task {
