@@ -380,7 +380,6 @@ struct HomeView: View {
     @State private var channelFilter = "全部"
     @State private var expandedChannelBuckets: Set<String> = []
     @State private var didInitChannelBuckets = false
-    @State private var featuresBucketExpanded = false
     @AppStorage("stv.onboarding.done") private var onboardingDone = false
     @State private var showOnboarding = false
     @State private var pushOnboardingPlugins = false
@@ -1123,10 +1122,6 @@ struct HomeView: View {
         let activeBuckets = HomeChannelBucket.allCases.filter { !(grouped[$0] ?? []).isEmpty }
         let autoExpand = !q.isEmpty || channelFilter != "全部"
         let anyCollapsed = activeBuckets.contains { !expandedChannelBuckets.contains($0.rawValue) }
-        let enabledFeatureCount = [
-            gate.showChannelsTab, gate.showMangaTab, gate.showNovelTab,
-            gate.showMusicTab, gate.showTVBoxTab, gate.enableCMS,
-        ].filter { $0 }.count
         let multiSubBuiltins = visibleItems.filter { $0.subs.count > 1 && matches($0) }
 
         return DSSheet("频道管理", subtitle: "首页显示 \(visibleItems.count) 个 · 已收起 \(hiddenItems.count) 个（搜索均可用）") {
@@ -1496,52 +1491,6 @@ struct HomeView: View {
                             }
                         }
 
-                        // Collapsible Feature & Navigation Toggles card
-                        VStack(spacing: 0) {
-                            Button {
-                                DS.tick()
-                                withAnimation(DS.select) { featuresBucketExpanded.toggle() }
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "switch.2")
-                                        .font(.system(size: 13.5, weight: .semibold))
-                                        .foregroundStyle(STVTheme.secondary)
-                                        .frame(width: 28, height: 28)
-                                        .background(STVTheme.glass, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    Text("功能频道与导航开关")
-                                        .font(.system(size: 15, weight: .bold))
-                                        .foregroundStyle(STVTheme.text)
-                                    Text("\(enabledFeatureCount)/6")
-                                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(STVTheme.secondary)
-                                        .padding(.horizontal, 7).padding(.vertical, 2)
-                                        .background(STVTheme.glass, in: Capsule())
-                                    Spacer(minLength: 4)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(STVTheme.tertiary)
-                                        .rotationEffect(.degrees(featuresBucketExpanded ? 90 : 0))
-                                        .animation(DS.select, value: featuresBucketExpanded)
-                                }
-                                .padding(.horizontal, 13).padding(.vertical, 11)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-
-                            if featuresBucketExpanded {
-                                Hairline().padding(.leading, 13)
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 8)], spacing: 8) {
-                                    homeFeatureChip("频道", on: gate.showChannelsTab) { gate.setShowChannelsTab(!gate.showChannelsTab) }
-                                    homeFeatureChip("漫画", on: gate.showMangaTab) { gate.setShowMangaTab(!gate.showMangaTab) }
-                                    homeFeatureChip("底部小说", on: gate.showNovelTab) { gate.setShowNovelTab(!gate.showNovelTab) }
-                                    homeFeatureChip("底部音乐", on: gate.showMusicTab) { gate.setShowMusicTab(!gate.showMusicTab) }
-                                    homeFeatureChip("底部 TVBox", on: gate.showTVBoxTab) { gate.setShowTVBoxTab(!gate.showTVBoxTab) }
-                                    homeFeatureChip("苹果 CMS", on: gate.enableCMS) { gate.setEnableCMS(!gate.enableCMS) }
-                                }
-                                .padding(12)
-                            }
-                        }
-                        .dsCard(16)
                     } else {
                         // Mode 2: 顶栏排序（仅聚焦首页已显示标签的顺序整理）
                         if !importedItems.isEmpty || !gate.homeOrder.isEmpty || !hiddenItems.isEmpty {
@@ -1799,25 +1748,6 @@ struct HomeView: View {
         .dsSheetChrome([.large])
     }
 
-    private func homeFeatureChip(_ label: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            DS.tick()
-            withAnimation(DS.select) {
-                action()
-                refreshSources()
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 13, weight: .semibold))
-                Text(label).dsFont(13.5, on ? .semibold : .regular, relativeTo: .subheadline)
-            }
-            .foregroundStyle(on ? STVTheme.accent : STVTheme.secondary)
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .background(on ? STVTheme.accentSoft : STVTheme.glass, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-        .buttonStyle(PressScale())
-    }
 }
 
 /// Shared inline reorder list for Home sources:
