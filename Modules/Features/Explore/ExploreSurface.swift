@@ -50,6 +50,10 @@ struct ExploreSurfaceSwitcher: View {
     @ObservedObject private var store = ExploreSurfaceStore.shared
     @Environment(\.colorScheme) private var colorScheme
     let dismiss: () -> Void
+    /// Called for every pick, including the one already on screen — picking the current 面
+    /// while another tab is in front has to bring 探索 back, and the value alone would not
+    /// change then.
+    let onSelect: (ExploreSurface) -> Void
 
     private var surfaces: [ExploreSurface] { [.catvod, .drama, .music] }
 
@@ -114,6 +118,7 @@ struct ExploreSurfaceSwitcher: View {
 
     private func select(_ surface: ExploreSurface) {
         withAnimation(DSAnimation.standard) { store.surface = surface }
+        onSelect(surface)
         dismiss()
     }
 

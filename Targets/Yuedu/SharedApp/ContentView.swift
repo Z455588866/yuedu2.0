@@ -124,9 +124,10 @@ struct ContentView: View {
         }
         .overlay {
             if showsExploreSwitcher {
-                ExploreSurfaceSwitcher {
-                    withAnimation(DSAnimation.standard) { showsExploreSwitcher = false }
-                }
+                ExploreSurfaceSwitcher(
+                    dismiss: { withAnimation(DSAnimation.standard) { showsExploreSwitcher = false } },
+                    onSelect: { _ in selectedRootTab = .explore }
+                )
                 .zIndex(20)
             }
         }
@@ -361,13 +362,14 @@ struct ContentView: View {
             // (`EmptyView`) did not help: they take no position. Remove this when iOS 17
             // support is dropped.
             visibleTabsTabView
-                .id(gs.visibleRootTabs)
+                .id(rootTabSlots.map(\.key))
         }
     }
 
     private var visibleTabsTabView: some View {
         TabView(selection: $selectedRootTab) {
-            ForEach(gs.visibleRootTabs) { tab in
+            ForEach(rootTabSlots) { slot in
+                let tab = slot.tab
                 rootTabContent(for: tab)
                     .modifier(ThemedSurfaceBackground(
                         // 书架（bookshelf）与首页（library → global）统一走全局主题背景：
@@ -385,6 +387,28 @@ struct ContentView: View {
                         rootTabItemLabel(for: tab)
                     }
             }
+        }
+    }
+
+    /// One tab bar slot. 探索's key follows the chosen 面, so switching 面 is switching a tab:
+    /// the system rebuilds that slot together with its `.tabItem` icon and title, exactly as if
+    /// the reader had tapped another tab. Changing only the label's contents left the drawn tab
+    /// item stale on iOS 17 (maintainer, 2026-12-03: 要当成一个主界面来换).
+    private struct RootTabSlot: Identifiable {
+        let tab: RootTabItem
+        let key: String
+
+        var id: String { key }
+    }
+
+    private var rootTabSlots: [RootTabSlot] {
+        gs.visibleRootTabs.map { tab in
+            RootTabSlot(
+                tab: tab,
+                key: tab == .explore
+                    ? "explore#\(exploreSurface.surface.rawValue)"
+                    : tab.rawValue
+            )
         }
     }
 
