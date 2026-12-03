@@ -117,8 +117,8 @@ struct ContentView: View {
         return tabView
         .environment(\.rootTabBarVisibility, rootTabBar)
         // 长按底栏「探索」图标：弹出猫元 / 短剧影视 / 音乐，原地切换探索页的面。
-        // 不用往 UITabBar 挂手势（iOS 会吞掉，attached 有、fired 没有），
-        // 改为在 TabView 之上盖一层透明视图，只占探索那一格。
+        // 透明 pad 自己贴到系统底栏的探索格（见 ExploreTabPadUIView.didMoveToWindow），
+        // 不铺满全屏 —— 其它 4 个图标上方没有任何覆盖层，点击和左右滑动全走系统原生，不卡。
         .overlay {
             if !rootTabBar.isTabBarHidden {
                 ExploreTabLongPressPad(
@@ -129,8 +129,7 @@ struct ContentView: View {
                         withAnimation(DSAnimation.standard) { showsExploreSwitcher = true }
                     }
                 )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .ignoresSafeArea()
+                .frame(width: 1, height: 1)
                 .allowsHitTesting(!showsExploreSwitcher)
             }
         }

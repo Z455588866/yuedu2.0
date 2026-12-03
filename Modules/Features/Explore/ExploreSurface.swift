@@ -52,9 +52,9 @@ final class ExploreTabPadUIView: UIView {
     var tabCount: Int = 1
     var tabIndex: Int = 0
 
-    private var slotFrame: CGRect = .zero
     /// 长按抬手后系统可能补发一次 tap；记录长按时刻，短时间内吞掉这个补发。
     private var lastLongPressTime: TimeInterval = 0
+    private var didAttachToTabBar = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -70,37 +70,33 @@ final class ExploreTabPadUIView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        refreshSlotFrame()
-    }
-
+    /// 不铺满全屏：一旦拿到 window，就把自己直接贴到系统底栏的探索格上。
+    /// 这样其它 4 个图标上方没有任何自定义视图，点击和左右滑动 100% 走系统原生，
+    /// 不再有覆盖层/手势协商造成的底栏卡顿。
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        refreshSlotFrame()
+        guard !didAttachToTabBar, let window = window, let bar = Self.findTabBar(in: window) else { return }
+        didAttachToTabBar = true
+        bar.addSubview(self)
+        repin()
+        DispatchQueue.main.async { [weak self] in self?.repin() }
     }
 
-    /// 探索格以外一律返回 nil，触摸穿透到系统底栏（点击、滑动都不受影响）。
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard slotFrame.contains(point), super.point(inside: point, with: event) else { return nil }
-        return super.hitTest(point, with: event)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if superview is UITabBar { repin() }
     }
 
-    /// 用系统 tabBar 的真实 frame 换算探索格；拿不到时兜底贴底等分。
-    private func refreshSlotFrame() {
+    /// 按 tabBar 自身坐标系把 frame 精确对准探索格；读者自定义底栏改数量/顺序时也走这里。
+    func repin() {
+        guard let bar = superview as? UITabBar else { return }
+        // 从 SwiftUI hosting view 移过来后，清掉 SwiftUI 施加的约束，改由自己管 frame。
+        translatesAutoresizingMaskIntoConstraints = true
+        removeConstraints(constraints)
         let count = CGFloat(max(tabCount, 1))
         let idx = CGFloat(max(tabIndex, 0))
-        guard let window = window,
-              let bar = Self.findTabBar(in: window),
-              let barSuper = bar.superview else {
-            let w = bounds.width / count
-            slotFrame = CGRect(x: w * idx, y: bounds.maxY - 60, width: w, height: 60)
-            return
-        }
-        let barFrame = convert(bar.frame, from: barSuper)
-        let w = barFrame.width / count
-        slotFrame = CGRect(x: barFrame.minX + w * idx, y: barFrame.minY,
-                           width: w, height: barFrame.height)
+        let w = bar.bounds.width / count
+        frame = CGRect(x: w * idx, y: 0, width: w, height: bar.bounds.height)
     }
 
     private static func findTabBar(in view: UIView) -> UITabBar? {
@@ -112,7 +108,6 @@ final class ExploreTabPadUIView: UIView {
     }
 
     @objc private func handleTap() {
-        // 长按抬手后 0.8 秒内的补发 tap 吞掉，别把刚弹出的面板又切回去。
         if Date.timeIntervalSinceReferenceDate - lastLongPressTime < 0.8 { return }
         onTap?()
     }
