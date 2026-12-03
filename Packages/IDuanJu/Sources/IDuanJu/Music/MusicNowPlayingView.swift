@@ -15,6 +15,10 @@ struct MusicMiniPlayerBar: View {
     @State private var collapsed = false
     /// 长按后弹出的关闭选择。
     @State private var showCloseDialog = false
+    /// 小胶囊（收起态）累积拖动位移。
+    @State private var pillOffset: CGSize = .zero
+    /// 小胶囊拖动过程中的实时位移。
+    @State private var pillDrag: CGSize = .zero
 
     var body: some View {
         Group {
@@ -151,6 +155,9 @@ struct MusicMiniPlayerBar: View {
             YMDockSurface(shape: Capsule(style: .continuous))
         }
         .contentShape(Capsule(style: .continuous))
+        .offset(x: pillOffset.width + pillDrag.width, y: pillOffset.height + pillDrag.height)
+        // 拖动移动位置（不展开），点击封面才展开；长按关闭。
+        .simultaneousGesture(pillDragGesture)
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.55).onEnded { _ in
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -174,6 +181,25 @@ struct MusicMiniPlayerBar: View {
                     .overlay(Circle().stroke(YMTheme.base(scheme), lineWidth: 1.5))
             }
         }
+    }
+
+    /// 小胶囊拖动：跟手移动，松手吸附在屏幕内。
+    private var pillDragGesture: some Gesture {
+        DragGesture(minimumDistance: 10)
+            .onChanged { value in
+                pillDrag = value.translation
+            }
+            .onEnded { value in
+                let w = UIScreen.main.bounds.width
+                var x = pillOffset.width + value.translation.width
+                var y = pillOffset.height + value.translation.height
+                x = min(0, max(-(w - 96), x))
+                y = min(140, max(-280, y))
+                withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
+                    pillOffset = CGSize(width: x, height: y)
+                    pillDrag = .zero
+                }
+            }
     }
 
     /// 在非按钮区域向上滑 → 缩小成小胶囊。
