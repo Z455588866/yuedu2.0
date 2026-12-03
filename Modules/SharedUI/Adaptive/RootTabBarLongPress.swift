@@ -3,16 +3,18 @@ import UIKit
 
 /// 长按底栏某个 tab 时回调。
 ///
-/// SwiftUI 的 `TabView` 不给 `tabItem` 挂手势，系统 `UITabBar` 也没有长按行为，
-/// 所以在 UIKit 层找到真正的那条 `UITabBar`，给**每一个 tab 按钮**加一个长按识别器，
-/// 再按触点落在哪个按钮上判断是不是目标 tab。
+/// SwiftUI 的 `TabView` 不给 `tabItem` 挂手势，系统 `UITabBar` 也没有长按行为。
+/// 这里从窗口的 `UITabBarController` 直接取到那条 `UITabBar`，给**每一个格子按钮**
+/// 各挂一个长按识别器，按被按住的按钮判断是不是目标 tab。
 ///
-/// 必须挂在 `UITabBarButton` 自己身上，而不是整条 `UITabBar` 上：按钮的
-/// highlight/delay 机制会在按住期间取消父视图的长按，挂在栏上时 `began` 永远不会来
-/// （2026-12-03 反馈「长按没反应」）。识别器 `cancelsTouchesInView = false`，点按照旧。
+/// 两个要点，都是踩过的坑：
+/// - 不能只靠 `.background` 视图的 `didMoveToWindow` 触发挂载。那个回调没来、或
+///   `window` 为 nil 时，重试次数耗尽就再也不会挂上，表现就是长按完全没反应。
+///   现在每次 `updateUIView` 都会主动从 `UIApplication` 的 key window 找一遍。
+/// - 挂载对象从窗口视图树里递归找 `UITabBar` 换成先找 `UITabBarController`
+///   （`TabView` 在 iOS 上就是它），拿 `controller.tabBar`；找不到再退回视图树。
 ///
-/// 放在 `ContentView` 的 `.background` 里：视图本身不参与命中测试，只借它的
-/// `didMoveToWindow` 找到窗口。
+/// 识别器 `cancelsTouchesInView = false`，普通点按照旧工作。
 struct RootTabBarLongPressCatcher: UIViewRepresentable {
     /// 目标 tab 在 `gs.visibleRootTabs` 里的下标。
     var tabIndex: Int
@@ -39,7 +41,6 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            // SwiftUI 把背景视图放进层级时 tab bar 可能还没建好，`attach` 自己会重试。
             coordinator?.attach(in: window)
         }
     }
@@ -54,13 +55,15 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
         private var recognizer: UILongPressGestureRecognizer?
         private var buttonGestures: [(UIControl, UILongPressGestureRecognizer)] = []
         private var attempts = 0
+        private var didLogAttach = false
 
         /// 找到窗口里的 tab bar 并挂上手势；找不到就稍后再试。
         /// `TabView` 在 iOS 17 换 tab 集合时会整棵重建，所以窗口或 tab bar 变了要重新挂。
         func attach(in window: UIWindow?) {
             if let window { hostWindow = window }
-            guard let window = hostWindow else { scheduleRetry(); return }
-            guard let bar = Self.findTabBar(in: window) else { scheduleRetry(); return }
+            guard let window = hostWindow ?? Self.keyWindow() else { scheduleRetry(); return }
+            hostWindow = window
+            guard let bar = Self.tabBar(in: window) else { scheduleRetry(); return }
 
             // 已经挂在这条栏（且手势还在）就不用重来。
             if tabBar === bar, bar.window === window,
@@ -72,7 +75,7 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
 
             let buttons = Self.sortedControls(in: bar)
             if buttons.isEmpty {
-                // 取不到按钮（新系统换了实现）时退回到整条栏，聊胜于无。
+                // 取不到按钮时退回到整条栏，聊胜于无。
                 let gesture = Self.makeGesture(target: self)
                 bar.addGestureRecognizer(gesture)
                 recognizer = gesture
@@ -85,6 +88,11 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
             }
             tabBar = bar
             attempts = 0
+            if !didLogAttach {
+                didLogAttach = true
+                AppLogger.render("tab bar long press attached",
+                                 context: ["buttons": buttons.count])
+            }
         }
 
         private func detach() {
@@ -131,7 +139,32 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
             onLongPress?()
         }
 
-        // MARK: 命中判断
+        // MARK: 定位
+
+        private static func keyWindow() -> UIWindow? {
+            UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows)
+                .first { $0.isKeyWindow }
+        }
+
+        /// `TabView` 在 iOS 上落在 `UITabBarController` 里，直接拿它的 `tabBar` 最稳；
+        /// 拿不到再退回递归视图树。
+        private static func tabBar(in window: UIWindow) -> UITabBar? {
+            if let controller = tabBarController(in: window.rootViewController) {
+                return controller.tabBar
+            }
+            return findTabBar(in: window)
+        }
+
+        private static func tabBarController(in controller: UIViewController?) -> UITabBarController? {
+            guard let controller else { return nil }
+            if let tab = controller as? UITabBarController { return tab }
+            for child in controller.children {
+                if let found = tabBarController(in: child) { return found }
+            }
+            return tabBarController(in: controller.presentedViewController)
+        }
 
         private static func findTabBar(in view: UIView) -> UITabBar? {
             if let bar = view as? UITabBar { return bar }
@@ -140,6 +173,8 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
             }
             return nil
         }
+
+        // MARK: 命中判断
 
         /// 底栏里真正可点的按钮，从左到右。
         private static func sortedControls(in bar: UITabBar) -> [UIControl] {
@@ -150,10 +185,7 @@ struct RootTabBarLongPressCatcher: UIViewRepresentable {
             }
         }
 
-        /// 找到触点落在第几个 tab。
-        ///
-        /// 先按 tab bar 里真正的可点控件（`UIControl`）的横向顺序判断 —— iOS 26 的
-        /// 玻璃 tab bar 可能在栏内居中收缩，按等分宽度算会偏。取不到控件时退回等分。
+        /// 找不到按钮时按等分宽度估算落在第几格。
         private static func tabIndex(at point: CGPoint, in bar: UITabBar) -> Int? {
             let sorted = sortedControls(in: bar)
             if !sorted.isEmpty {
