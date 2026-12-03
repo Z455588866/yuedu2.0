@@ -35,6 +35,57 @@ enum ExploreSurface: String, CaseIterable, Identifiable {
     }
 }
 
+/// 盖在系统底栏「探索」那一格上的透明触摸层。
+///
+/// 为什么不往 `UITabBar` 挂手势：iOS 会把 `UITabBarButton`（及其内部两层 UIControl）
+/// 的触摸吃掉，挂在上面的 `UILongPressGestureRecognizer` 能 add 成功、却永远收不到
+/// `fired`（诊断日志实证：`attached` 打了、`fired` 一次没有）。合法且稳定的做法是
+/// 在 TabView 之上盖一层透明视图，只占探索那一格，自己收点击与长按：
+/// - 点击 → 切到探索 tab（和原生点按行为一致）
+/// - 长按 → 弹出切换面板
+///
+/// 底栏仍是系统绘制的，没有自绘、没有改外观；其它格子不被覆盖，行为不变。
+/// 位置由 GeometryReader 按可见 tab 数等分算出，支持读者隐藏 / 排序 tab。
+struct ExploreTabLongPressPad: View {
+    let tabCount: Int
+    let tabIndex: Int
+    let onTap: () -> Void
+    let onLongPress: () -> Void
+
+    @State private var didLongPress = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let bottom = geo.safeAreaInsets.bottom
+            // UITabBar 的可点击高度约 49pt，含 home indicator 的安全区一并按住。
+            let barHeight: CGFloat = 49 + bottom
+            let slotWidth = geo.size.width / CGFloat(max(tabCount, 1))
+
+            Color.clear
+                .contentShape(Rectangle())
+                .frame(width: slotWidth, height: barHeight)
+                .position(
+                    x: slotWidth * (CGFloat(max(tabIndex, 0)) + 0.5),
+                    y: geo.size.height - barHeight / 2
+                )
+                .onLongPressGesture(minimumDuration: 0.45, pressing: { pressing in
+                    if pressing { didLongPress = false }
+                }, perform: {
+                    didLongPress = true
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    onLongPress()
+                })
+                .onTapGesture {
+                    // 长按抬手后系统偶尔补发一次 tap，吞掉它，别把面板又切回探索。
+                    guard !didLongPress else { didLongPress = false; return }
+                    onTap()
+                }
+        }
+        // 覆盖层只占探索那一格；其余区域让触摸穿透到底层的系统底栏。
+        .allowsHitTesting(true)
+    }
+}
+
 /// 当前探索页显示哪一面。长按底栏的选择器写它，`ExploreHomeRoot` 读它原地换内容。
 @MainActor
 final class ExploreSurfaceStore: ObservableObject {

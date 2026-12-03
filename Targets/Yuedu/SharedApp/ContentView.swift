@@ -115,11 +115,25 @@ struct ContentView: View {
         AppearanceThemePreset.activeAppThemes = resolvedAppThemes
         GlobalAppTypography.activate(postScriptName: drawnGlobalFont, boldText: isBoldTextOn)
         return tabView
+        // 禁掉根 TabView 自带的左右滑动切页手势：它跟底栏长按抢同一串触摸，
+        // 导致长按识别器 attached 了却从不 fired。只关 tabBarController.view 上的 pan，
+        // 各页内部滚动与横向卡片列表不受影响。
+        .background { RootTabSwipeDisabler().frame(width: 0, height: 0) }
         .environment(\.rootTabBarVisibility, rootTabBar)
         // 长按底栏「探索」图标：弹出猫元 / 短剧影视 / 音乐，原地切换探索页的面。
-        .background {
-            RootTabBarLongPressCatcher(tabIndex: exploreTabIndex) {
-                withAnimation(DSAnimation.standard) { showsExploreSwitcher = true }
+        // 不用往 UITabBar 挂手势（iOS 会吞掉，attached 有、fired 没有），
+        // 改为在 TabView 之上盖一层透明视图，只占探索那一格。
+        .overlay {
+            if !rootTabBar.isTabBarHidden {
+                ExploreTabLongPressPad(
+                    tabCount: gs.visibleRootTabs.count,
+                    tabIndex: exploreTabIndex,
+                    onTap: { selectedRootTab = .explore },
+                    onLongPress: {
+                        withAnimation(DSAnimation.standard) { showsExploreSwitcher = true }
+                    }
+                )
+                .allowsHitTesting(!showsExploreSwitcher)
             }
         }
         .overlay {
