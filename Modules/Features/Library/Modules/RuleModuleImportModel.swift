@@ -86,14 +86,34 @@ final class RuleModuleImportModel: ObservableObject {
 
     /// 从档案: the picker's URL is security-scoped.
     func read(file result: Result<URL, any Error>) {
+        let url: URL
         do {
-            let url = try result.get()
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            show(try Data(contentsOf: url), from: nil, replacing: nil)
+            url = try result.get()
         } catch {
             AppLogger.error("Module file unreadable", error: error, level: .error)
             phase = .failed(String(format: localized("无法读取档案：%@"), error.localizedDescription))
+            return
+        }
+        // Read off the main thread. A module file still in iCloud may not be downloaded yet,
+        // and `Data(contentsOf:)` waits for that download — minutes, on the main thread, which
+        // is an App the reader can only force-quit (2026-12-03). The scope is held by the
+        // process, so it stays open until the read finishes.
+        let scoped = url.startAccessingSecurityScopedResource()
+        phase = .loading
+        Task.detached(priority: .userInitiated) {
+            let read: (data: Data?, failure: String?) = {
+                do { return (try Data(contentsOf: url), nil) }
+                catch { return (nil, error.localizedDescription) }
+            }()
+            await MainActor.run {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                if let data = read.data {
+                    self.show(data, from: nil, replacing: nil)
+                } else {
+                    AppLogger.info("module file unreadable", context: ["reason": read.failure ?? ""])
+                    self.phase = .failed(String(format: localized("无法读取档案：%@"), read.failure ?? ""))
+                }
+            }
         }
     }
 
