@@ -45,42 +45,46 @@ enum ExploreSurface: String, CaseIterable, Identifiable {
 /// - 长按 → 弹出切换面板
 ///
 /// 底栏仍是系统绘制的，没有自绘、没有改外观；其它格子不被覆盖，行为不变。
-/// 位置由 GeometryReader 按可见 tab 数等分算出，支持读者隐藏 / 排序 tab。
+///
+/// 性能要点：不用 GeometryReader。它要读整个 TabView 的尺寸，探索页卡片/图片多，
+/// 每次布局都会重算，实测点底栏变卡（用户对比旧包确认）。改用 UIScreen 宽度直接算
+/// 格子位置，覆盖层是一张固定尺寸的透明视图，不参与 TabView 的布局测量。
 struct ExploreTabLongPressPad: View {
     let tabCount: Int
     let tabIndex: Int
     let onTap: () -> Void
     let onLongPress: () -> Void
 
-    var body: some View {
-        GeometryReader { geo in
-            let bottom = geo.safeAreaInsets.bottom
-            // UITabBar 的可点击高度约 49pt，含 home indicator 的安全区一并按住。
-            let barHeight: CGFloat = 49 + bottom
-            let slotWidth = geo.size.width / CGFloat(max(tabCount, 1))
+    /// 只占探索那一格：宽度 = 屏宽 / 可见 tab 数，左边缘 = tabIndex × 格宽。
+    /// 用 UIScreen 一次算出固定值，不读 GeometryReader 的 size。
+    private var slotWidth: CGFloat {
+        UIScreen.main.bounds.width / CGFloat(max(tabCount, 1))
+    }
+    private var slotX: CGFloat {
+        slotWidth * CGFloat(max(tabIndex, 0))
+    }
+    /// UITabBar 可点击高度约 49pt；多给一些把 home indicator 安全区也盖住。
+    private let barHeight: CGFloat = 83
 
-            Color.clear
-                .contentShape(Rectangle())
-                .frame(width: slotWidth, height: barHeight)
-                .position(
-                    x: slotWidth * (CGFloat(max(tabIndex, 0)) + 0.5),
-                    y: geo.size.height - barHeight / 2
-                )
-                // tap 必须是主手势、立即响应。之前把 onLongPressGesture 挂在前面，
-                // 短按要等长按判定失败才轮到 tap，点击底栏就慢半拍（用户实测变卡）。
-                // simultaneousGesture 让长按并行识别：短按走 tap、长按走 long press，
-                // 互不等待，点击速度回到系统原生。
-                .onTapGesture(perform: onTap)
-                .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0.45)
-                        .onEnded { _ in
-                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                            onLongPress()
-                        }
-                )
-        }
-        // 覆盖层只占探索那一格；其余区域让触摸穿透到底层的系统底栏。
-        .allowsHitTesting(true)
+    var body: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .frame(width: slotWidth, height: barHeight)
+            // 跟原来 GeometryReader 版同一位置：格中心 x、离屏幕底 barHeight/2。
+            // 坐标来自 UIScreen 常量，不读布局，探索页重绘时不参与测量。
+            .position(
+                x: slotX + slotWidth / 2,
+                y: UIScreen.main.bounds.height - barHeight / 2
+            )
+            // tap 是主手势、立即响应；长按需按住 0.45 秒才触发，两者并行不互相等待。
+            .onTapGesture(perform: onTap)
+            .simultaneousGesture(
+                LongPressGesture(minimumDuration: 0.45)
+                    .onEnded { _ in
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        onLongPress()
+                    }
+            )
     }
 }
 
