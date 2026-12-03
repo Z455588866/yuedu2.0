@@ -36,67 +36,54 @@ enum ExploreSurface: String, CaseIterable, Identifiable {
     }
 }
 
-/// 盖在底栏之上、只在「探索」那一格接收触摸的透明 UIView（Telegram 式做法）。
+/// 给系统 `UITabBar` 挂一个「旁路」长按手势，只在探索格上弹面板。
 ///
-/// 为什么不往系统 `UITabBarButton` 挂手势：iOS 会把它的触摸吃掉，recognizer 能 add
-/// 成功却永远收不到 fired（诊断日志实证：attached 有、fired 没有）。也不用 SwiftUI
-/// `Color.clear` + onTapGesture：它进 SwiftUI 的布局/命中系统，探索页卡片多就点谁都卡。
+/// 这是成熟项目（CYLTabBarController / lynnswap/TabBarLongPress / SO 采纳答案）的共同做法：
+/// - recognizer 挂在 `UITabBar` 本身，不是 `UITabBarButton` 子控件 —— 后者 iOS 会把触摸吃掉，
+///   recognizer 能 add 成功却永远不 fired（之前诊断日志实证：attached 有、fired 没有）。
+/// - `cancelsTouchesInView = false` 且允许和系统手势并存 —— 普通点击、左右滑动 100% 走系统
+///   原生，这个手势只是旁路监听，不抢、不吞、不接管任何触摸，所以不卡。
+/// - 用 `location(in:)` 按落点横坐标等分判断是哪一格，只处理探索格。
 ///
-/// 正解是铺一层自己的透明 view，重写 `hitTest`：只有探索那一格返回自己，其余一律
-/// 返回 nil 穿透给底下的系统底栏 —— 所以点其它图标、底部左右滑动全部走系统原生，
-/// 行为和性能都不变。tap / 长按用 UIKit 原生 recognizer 挂在自己身上，短按立即响应、
-/// 长按 0.45 秒弹面板，不进 SwiftUI 手势系统。
-final class ExploreTabPadUIView: UIView {
-    var onTap: (() -> Void)?
+/// 这个 UIView 自己只是 1×1 的透明「锚」，通过 `didMoveToWindow` 拿到 window 去找底栏挂手势；
+/// 它 `isUserInteractionEnabled = false`，不参与命中、不铺全屏、不重写 hitTest。
+final class ExploreTabLongPressHook: UIView {
     var onLongPress: (() -> Void)?
     var tabCount: Int = 1
     var tabIndex: Int = 0
 
-    /// 长按抬手后系统可能补发一次 tap；记录长按时刻，短时间内吞掉这个补发。
-    private var lastLongPressTime: TimeInterval = 0
-    private var didAttachToTabBar = false
+    private weak var installedBar: UITabBar?
+    private var recognizer: UILongPressGestureRecognizer?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
-        isUserInteractionEnabled = true
-
-        let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap))
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(handleHold(_:)))
-        hold.minimumPressDuration = 0.45
-        addGestureRecognizer(tap)
-        addGestureRecognizer(hold)
+        isUserInteractionEnabled = false
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// 不铺满全屏：一旦拿到 window，就把自己直接贴到系统底栏的探索格上。
-    /// 这样其它 4 个图标上方没有任何自定义视图，点击和左右滑动 100% 走系统原生，
-    /// 不再有覆盖层/手势协商造成的底栏卡顿。
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard !didAttachToTabBar, let window = window, let bar = Self.findTabBar(in: window) else { return }
-        didAttachToTabBar = true
-        bar.addSubview(self)
-        repin()
-        DispatchQueue.main.async { [weak self] in self?.repin() }
+        installIfNeeded()
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if superview is UITabBar { repin() }
-    }
+    /// tab 数量/顺序变化（读者自定义底栏）或底栏被系统重建时，重新挂到新底栏上。
+    func refresh() { installIfNeeded() }
 
-    /// 按 tabBar 自身坐标系把 frame 精确对准探索格；读者自定义底栏改数量/顺序时也走这里。
-    func repin() {
-        guard let bar = superview as? UITabBar else { return }
-        // 从 SwiftUI hosting view 移过来后，清掉 SwiftUI 施加的约束，改由自己管 frame。
-        translatesAutoresizingMaskIntoConstraints = true
-        removeConstraints(constraints)
-        let count = CGFloat(max(tabCount, 1))
-        let idx = CGFloat(max(tabIndex, 0))
-        let w = bar.bounds.width / count
-        frame = CGRect(x: w * idx, y: 0, width: w, height: bar.bounds.height)
+    private func installIfNeeded() {
+        guard let window = window, let bar = Self.findTabBar(in: window) else { return }
+        if installedBar === bar, recognizer != nil { return }
+        if let old = installedBar, let r = recognizer { old.removeGestureRecognizer(r) }
+
+        let r = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        r.minimumPressDuration = 0.45
+        r.cancelsTouchesInView = false
+        r.delaysTouchesBegan = false
+        r.delegate = self
+        bar.addGestureRecognizer(r)
+        installedBar = bar
+        recognizer = r
     }
 
     private static func findTabBar(in view: UIView) -> UITabBar? {
@@ -107,36 +94,42 @@ final class ExploreTabPadUIView: UIView {
         return nil
     }
 
-    @objc private func handleTap() {
-        if Date.timeIntervalSinceReferenceDate - lastLongPressTime < 0.8 { return }
-        onTap?()
-    }
-
-    @objc private func handleHold(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began else { return }
-        lastLongPressTime = Date.timeIntervalSinceReferenceDate
+    @objc private func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+        guard gesture.state == .began,
+              let bar = gesture.view as? UITabBar else { return }
+        let count = CGFloat(max(tabCount, 1))
+        let w = bar.bounds.width / count
+        guard w > 0 else { return }
+        let loc = gesture.location(in: bar)
+        guard Int(loc.x / w) == tabIndex else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         onLongPress?()
     }
 }
 
-/// 把原生触摸层桥接进 SwiftUI。frame 由 overlay 给成铺满，命中范围由 hitTest 收窄到一格。
-struct ExploreTabLongPressPad: UIViewRepresentable {
+extension ExploreTabLongPressHook: UIGestureRecognizerDelegate {
+    /// 和系统底栏的 tap / 横滑手势并存，不抢占 —— 这是「不卡」的关键之一。
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        true
+    }
+}
+
+/// 把旁路长按钩子桥接进 SwiftUI。自身 1×1、不吃触摸，只是挂手势用的锚。
+struct ExploreTabLongPressHookView: UIViewRepresentable {
     let tabCount: Int
     let tabIndex: Int
-    let onTap: () -> Void
     let onLongPress: () -> Void
 
-    func makeUIView(context: Context) -> ExploreTabPadUIView {
-        ExploreTabPadUIView(frame: .zero)
+    func makeUIView(context: Context) -> ExploreTabLongPressHook {
+        ExploreTabLongPressHook(frame: .zero)
     }
 
-    func updateUIView(_ view: ExploreTabPadUIView, context: Context) {
+    func updateUIView(_ view: ExploreTabLongPressHook, context: Context) {
         view.tabCount = tabCount
         view.tabIndex = tabIndex
-        view.onTap = onTap
         view.onLongPress = onLongPress
-        view.setNeedsLayout()
+        view.refresh()
     }
 }
 
