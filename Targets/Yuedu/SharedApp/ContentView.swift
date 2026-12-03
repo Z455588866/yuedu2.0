@@ -384,7 +384,11 @@ struct ContentView: View {
                     .background { RootTabBarHider(visibility: rootTabBar) }
                     .tag(tab)
                     .tabItem {
+                        // 探索那一格的图标/标题跟着所选面走。改变的只是 label 这一层，
+                        // 页面本身不重建——iOS 17 上 `UITabBarItem` 只在 label 的 identity
+                        // 变化时才接受新的 image/title，改内容它不重画。
                         rootTabItemLabel(for: tab)
+                            .id(tab == .explore ? "explore/\(exploreSurface.surface.rawValue)" : tab.rawValue)
                     }
             }
         }
@@ -401,14 +405,14 @@ struct ContentView: View {
         var id: String { key }
     }
 
+    /// The slot's identity is the tab, never the chosen 面. Keying it by 面 made switching look
+    /// like replacing a tab, and that threw away the whole 探索 page: its scroll position, the
+    /// 编辑首页 session in progress, the loaded sections (maintainer, 2026-12-03: “我只是切换
+    /// 界面又不是给它删掉了，它怎么会重置”). The 面 is drawn inside the page; only the tab item's
+    /// label needs to follow it.
     private var rootTabSlots: [RootTabSlot] {
         gs.visibleRootTabs.map { tab in
-            RootTabSlot(
-                tab: tab,
-                key: tab == .explore
-                    ? "explore#\(exploreSurface.surface.rawValue)"
-                    : tab.rawValue
-            )
+            RootTabSlot(tab: tab, key: tab.rawValue)
         }
     }
 
