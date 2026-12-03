@@ -384,11 +384,7 @@ struct ContentView: View {
                     .background { RootTabBarHider(visibility: rootTabBar) }
                     .tag(tab)
                     .tabItem {
-                        // 探索那一格的图标/标题跟着所选面走。改变的只是 label 这一层，
-                        // 页面本身不重建——iOS 17 上 `UITabBarItem` 只在 label 的 identity
-                        // 变化时才接受新的 image/title，改内容它不重画。
                         rootTabItemLabel(for: tab)
-                            .id(tab == .explore ? "explore/\(exploreSurface.surface.rawValue)" : tab.rawValue)
                     }
             }
         }
