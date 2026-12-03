@@ -451,7 +451,12 @@ struct HomeView: View {
             GeometryReader { geo in
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 0) {
+                        // LazyHStack, not HStack: a plain HStack builds every source's page at
+                        // once — each one is a full 短剧 home with its own boards, covers and
+                        // feed loads — so opening 找剧 froze the App before the first frame
+                        // (watchdog kill, 2026-12-03 20:21). One page is built, the rest as the
+                        // pager nears them.
+                        LazyHStack(spacing: 0) {
                             ForEach(sources, id: \.key) { s in
                                 pageCell(s)
                                     .frame(width: geo.size.width, height: geo.size.height)
