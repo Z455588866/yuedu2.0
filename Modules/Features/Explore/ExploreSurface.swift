@@ -52,8 +52,6 @@ struct ExploreTabLongPressPad: View {
     let onTap: () -> Void
     let onLongPress: () -> Void
 
-    @State private var didLongPress = false
-
     var body: some View {
         GeometryReader { geo in
             let bottom = geo.safeAreaInsets.bottom
@@ -68,18 +66,18 @@ struct ExploreTabLongPressPad: View {
                     x: slotWidth * (CGFloat(max(tabIndex, 0)) + 0.5),
                     y: geo.size.height - barHeight / 2
                 )
-                .onLongPressGesture(minimumDuration: 0.45, pressing: { pressing in
-                    if pressing { didLongPress = false }
-                }, perform: {
-                    didLongPress = true
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                    onLongPress()
-                })
-                .onTapGesture {
-                    // 长按抬手后系统偶尔补发一次 tap，吞掉它，别把面板又切回探索。
-                    guard !didLongPress else { didLongPress = false; return }
-                    onTap()
-                }
+                // tap 必须是主手势、立即响应。之前把 onLongPressGesture 挂在前面，
+                // 短按要等长按判定失败才轮到 tap，点击底栏就慢半拍（用户实测变卡）。
+                // simultaneousGesture 让长按并行识别：短按走 tap、长按走 long press，
+                // 互不等待，点击速度回到系统原生。
+                .onTapGesture(perform: onTap)
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0.45)
+                        .onEnded { _ in
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            onLongPress()
+                        }
+                )
         }
         // 覆盖层只占探索那一格；其余区域让触摸穿透到底层的系统底栏。
         .allowsHitTesting(true)
@@ -90,7 +88,22 @@ struct ExploreTabLongPressPad: View {
 @MainActor
 final class ExploreSurfaceStore: ObservableObject {
     static let shared = ExploreSurfaceStore()
-    @Published var surface: ExploreSurface = .home
+
+    /// 选中的面要跨重启保留：这三个面是「主界面」，不是二级页面。
+    /// App 被系统回收或从后台冷启动时会重建成新的 store，只存内存就会掉回探索首页
+    /// （诊断日志实证：切后台后一次 app launch，界面回 .home）。
+    private static let savedSurfaceKey = "explore.surface.selected"
+
+    @Published var surface: ExploreSurface {
+        didSet {
+            UserDefaults.standard.set(surface.rawValue, forKey: Self.savedSurfaceKey)
+        }
+    }
+
+    private init() {
+        let saved = UserDefaults.standard.string(forKey: Self.savedSurfaceKey) ?? ""
+        surface = ExploreSurface(rawValue: saved) ?? .home
+    }
 }
 
 // MARK: - 选择器
