@@ -3437,10 +3437,26 @@ struct LegadoHTTPResult {
 
     /// JS thread only.
     private static func performRequest(_ urlStr: String, in context: RequestContext) -> LegadoHTTPResult {
-        if let route = analyzeUrlRoute(urlStr, in: context) {
-            return route.result(for: context.networkWaits.during { route.request?.fetch() })
+        let host = HostCircuitBreaker.host(of: urlStr)
+        // A host that just failed twice is skipped rather than waited on again: a source that
+        // walks seven mirrors (`线路报错，自动切换下一个`) would otherwise spend 60 s on each.
+        if let host, HostCircuitBreaker.isOpen(for: host) {
+            AppLogger.parse("⟐ js net skipped · host cooling down", context: [
+                "host": host,
+                "url": String(urlStr.prefix(160))
+            ])
+            return .bodyOnly(request: URLRequest(url: URL(string: "about:blank")!), body: "")
         }
-        return performPlainRequest(urlStr, in: context)
+        let result: LegadoHTTPResult
+        if let route = analyzeUrlRoute(urlStr, in: context) {
+            result = route.result(for: context.networkWaits.during { route.request?.fetch() })
+        } else {
+            result = performPlainRequest(urlStr, in: context)
+        }
+        if let host {
+            HostCircuitBreaker.record(success: result.transportError == nil, for: host)
+        }
+        return result
     }
 
     /// A URL without AnalyzeUrl options runs no JS, so this is safe on any thread.
@@ -3448,6 +3464,16 @@ struct LegadoHTTPResult {
         let trimmedUrl = urlStr.trimmingCharacters(in: .whitespacesAndNewlines)
         let baseURL = URL(string: trimmedUrl.components(separatedBy: ",{").first ?? trimmedUrl)
             ?? URL(string: "about:blank")!
+
+        // `ajaxAll` reaches this directly, so the cool-down is checked here too: its workers are
+        // exactly the fan-out that would otherwise queue dozens of requests behind a dead host.
+        if let host = HostCircuitBreaker.host(of: trimmedUrl), HostCircuitBreaker.isOpen(for: host) {
+            AppLogger.parse("⟐ js net skipped · host cooling down", context: [
+                "host": host,
+                "url": String(trimmedUrl.prefix(160))
+            ])
+            return .bodyOnly(request: URLRequest(url: baseURL), body: "")
+        }
 
         // Delegate to external handler if provided
         if let handler = context.networkHandler {
