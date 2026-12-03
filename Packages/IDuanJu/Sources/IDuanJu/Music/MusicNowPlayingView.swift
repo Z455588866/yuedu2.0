@@ -11,8 +11,6 @@ import UIKit
 struct MusicMiniPlayerBar: View {
     @ObservedObject private var player = MusicPlayerEngine.shared
     @Environment(\.colorScheme) private var scheme
-    /// 拖动跟手位移。
-    @State private var dragX: CGFloat = 0
     /// true = 收起成右下角小胶囊。
     @State private var collapsed = false
 
@@ -32,29 +30,30 @@ struct MusicMiniPlayerBar: View {
     // MARK: 完整条
 
     private func fullBar(_ track: MusicTrack) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            // 封面：唯一会打开全屏播放器的按钮。
             Button {
                 player.showFullPlayer = true
             } label: {
-                HStack(spacing: 10) {
-                    artwork(track, side: 40)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(track.title)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(YMTheme.fg(scheme))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text("\(track.artist) · \(track.sourceDisplayLabel)")
-                            .font(.system(size: 11))
-                            .foregroundStyle(YMTheme.secondary(scheme))
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                artwork(track, side: 40)
                     .contentShape(Rectangle())
-                }
-                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+
+            // 文字区不拦截触摸：让手势穿透到背景，长按关闭 / 上滑缩小都在这儿生效。
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(YMTheme.fg(scheme))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text("\(track.artist) · \(track.sourceDisplayLabel)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(YMTheme.secondary(scheme))
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
 
             if player.isLoading {
                 ProgressView()
@@ -83,7 +82,7 @@ struct MusicMiniPlayerBar: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("music_mini_next")
 
-            // 显式「收起」按钮：拖动区域被按钮占满时几乎拖不到，给一个一眼可见的入口。
+            // 缩小按钮：点一下收成右下角小胶囊。
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) { collapsed = true }
@@ -91,7 +90,7 @@ struct MusicMiniPlayerBar: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(YMTheme.secondary(scheme))
-                    .frame(width: 30, height: 40)
+                    .frame(width: 32, height: 40)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -102,19 +101,15 @@ struct MusicMiniPlayerBar: View {
         .padding(.trailing, 4)
         .frame(height: 54)
         .background {
+            // 手势只挂在背景层：按钮上不响应任何手势，只有空白处能长按/上滑。
             YMDockSurface(shape: Capsule(style: .continuous))
+                .contentShape(Capsule(style: .continuous))
+                .gesture(upSwipeGesture)
+                .onLongPressGesture(minimumDuration: 0.55) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    player.dismissMiniBar()
+                }
         }
-        .contentShape(Capsule(style: .continuous))
-        // 手势挂在外层 + simultaneousGesture：整条任意位置都能拖、能长按关闭，
-        // 且不会像 .gesture 那样把按钮点击抢掉（2026-12-03 反馈长按关不掉）。
-        .simultaneousGesture(dragGesture)
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.55).onEnded { _ in
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                player.dismissMiniBar()
-            }
-        )
-        .offset(x: dragX)
     }
 
     // MARK: 收起态小胶囊
@@ -172,23 +167,14 @@ struct MusicMiniPlayerBar: View {
         }
     }
 
-    private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 8)
-            .onChanged { value in
-                // 跟手，但限制在 ±160pt 内，避免拖出屏幕。
-                dragX = max(-160, min(160, value.translation.width))
-            }
+    /// 在非按钮区域向上滑 → 缩小成小胶囊。
+    private var upSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
             .onEnded { value in
-                if abs(value.translation.width) > 80 {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
-                        collapsed = true
-                        dragX = 0
-                    }
-                } else {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        dragX = 0
-                    }
-                }
+                guard value.translation.height < -20,
+                      abs(value.translation.height) > abs(value.translation.width) else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) { collapsed = true }
             }
     }
 }
