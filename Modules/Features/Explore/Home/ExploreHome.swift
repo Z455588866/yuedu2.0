@@ -49,6 +49,9 @@ private struct ExploreHomeRoot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var path = NavigationPath()
+    /// 探索页当前显示哪一面（探索 / 猫元 / 短剧影视 / 音乐）。长按底栏「探索」切换，
+    /// 原地替换内容而不是 push 二级页面（maintainer, 2026-12-03）。
+    @ObservedObject private var surfaceStore = ExploreSurfaceStore.shared
     @State private var exploreSources: [BookSource] = []
     @State private var browserPresentation: BrowserPresentation?
     /// 编辑首页: the sections drawn as cards to show, hide, reorder and open (5d-2).
@@ -104,6 +107,26 @@ private struct ExploreHomeRoot: View {
     private var mode: ExploreMode {
         ExploreMode.effective(stored: .storedValue(storedMode, hasImportedSources: tabModel.hasSources),
                               hasImportedSources: tabModel.hasSources, librariesAvailable: availability.isAvailable)
+    }
+
+    /// 当前探索面。
+    private var surface: ExploreSurface { surfaceStore.surface }
+
+    /// 长按底栏选中的那一面。三个界面都是整页视图、不自带 `NavigationStack`：
+    /// 嵌在探索自己的栈里，内部的路由仍然 push 到这个栈上，返回行为不变。
+    @ViewBuilder
+    private var surfaceContent: some View {
+        switch surface {
+        case .home:
+            EmptyView()
+        case .catvod:
+            CatVodHomeView()
+                .environmentObject(store)
+        case .drama:
+            IDuanJuDramaPortal()
+        case .music:
+            IDuanJuMusicPortal()
+        }
     }
 
     /// Whom the defaults are for: a new install's 预设, and 预设配置's 首页配置 (maintainer,
@@ -208,11 +231,26 @@ private struct ExploreHomeRoot: View {
         // the status bar).
         NavigationStack(path: $path) {
             if tabModel.isLoaded {
-                home
-                .toolbar { toolbar }
-                // 编辑首页 hides the tab bar while the home is being edited, as 书架's 选取 does, and
-                // its ＋ takes the bar's place (maintainer, 2026-10-17).
-                .hidesRootTabBar(showsEditorBars, hasBottomBar: true)
+                ZStack {
+                    // 探索页留在树里（透明而非移除）：切到猫元 / 短剧 / 音乐再切回来，
+                    // 滚动位置、编辑状态、已加载的栏目都还在。
+                    home
+                    .opacity(surface == .home ? 1 : 0)
+                    .allowsHitTesting(surface == .home)
+                    .accessibilityHidden(surface != .home)
+                    // 探索自己的工具栏只在探索面出现，否则它会盖在猫元 / 音乐的自绘页头上。
+                    .toolbar {
+                        if surface == .home { toolbar }
+                    }
+                    // 编辑首页 hides the tab bar while the home is being edited, as 书架's 选取 does, and
+                    // its ＋ takes the bar's place (maintainer, 2026-10-17).
+                    .hidesRootTabBar(showsEditorBars && surface == .home, hasBottomBar: true)
+
+                    if surface != .home {
+                        surfaceContent
+                            .transition(.opacity)
+                    }
+                }
                 .exploreRouteDestinations(openBrowser: openBrowser)
                 .homeEditDestinations()
                 .remoteLibraryDestinations()
@@ -252,6 +290,10 @@ private struct ExploreHomeRoot: View {
             IDuanJuRouterBridge.install { token in
                 self.path.append(token)
             }
+        }
+        // 换面时清空栈：在猫元里点进详情后长按切到音乐，不该带着上一面的详情页。
+        .onChange(of: surfaceStore.surface) { _, _ in
+            if !path.isEmpty { path = NavigationPath() }
         }
         .environment(\.homeDefaults, defaultsContext)
         .task(id: syncKey) {
@@ -575,19 +617,8 @@ private struct ExploreHomeRoot: View {
                 #endif
             }
             ToolbarItem(placement: .topBarTrailing) { configurationsButton.rootTabBarButton(overColor: barIsOverColor) }
-            // 猫元：独立的猫源浏览页。与「首页配置 / 分类」等模板入口隔开，自成一个玻璃位
-            // (maintainer request 2026-11-23)：前后各一个 spacer，让它在工具栏里独立成组。
-            // 首页配置与猫元之间（原 spacer，2026-10-22 起把配置从 ••• 分出）。
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-            }
-            #endif
-            ToolbarItem(placement: .topBarTrailing) { catVodButton.rootTabBarButton(overColor: barIsOverColor) }
-            // i短剧 风格插件门户：找剧 / 音乐，与猫元同一套玻璃工具栏按钮。
-            ToolbarItem(placement: .topBarTrailing) { pluginDramaButton.rootTabBarButton(overColor: barIsOverColor) }
-            ToolbarItem(placement: .topBarTrailing) { pluginMusicButton.rootTabBarButton(overColor: barIsOverColor) }
-            // 猫元与 ••• 之间。
+            // 猫元 / 短剧影视 / 音乐 不再常驻工具栏：长按底栏「探索」原地切换
+            // （maintainer, 2026-12-03）。这里只留一个 spacer 给 ••• 分组。
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
@@ -616,36 +647,6 @@ private struct ExploreHomeRoot: View {
         .accessibilityLabel(localized("首页配置"))
         .accessibilityValue(selectedConfiguration?.name ?? "")
         .accessibilityIdentifier("explore.configurations")
-    }
-
-    /// 猫元: the standalone CatVod browsing page (imported .js/.js.md5 interfaces).
-    private var catVodButton: some View {
-        Button { path.append(CatVodHomeRoute()) } label: {
-            // play.rectangle 在所有支持的 iOS 版本都稳定渲染；tv.and.hifispeaker 在部分
-            // 系统版本上符号缺失会显示成空白（用户 2026-11-23 截图反馈）。
-            Image(systemName: "play.rectangle")
-                .accessibilityHidden(true)
-        }
-        .accessibilityLabel(localized("猫元"))
-        .accessibilityIdentifier("explore.catvod")
-    }
-
-    /// i短剧 风格「找剧」门户（榜单 / 筛选找片）。
-    private var pluginDramaButton: some View {
-        Button { path.append(PluginDramaPortalRoute()) } label: {
-            Image(systemName: "square.grid.2x2.fill").accessibilityHidden(true)
-        }
-        .accessibilityLabel(localized("找剧"))
-        .accessibilityIdentifier("explore.pluginDrama")
-    }
-
-    /// i短剧 风格「音乐」门户（发现 / 排行 / 典藏 / 曲库）。
-    private var pluginMusicButton: some View {
-        Button { path.append(PluginMusicPortalRoute()) } label: {
-            Image(systemName: "music.note").accessibilityHidden(true)
-        }
-        .accessibilityLabel(localized("音乐"))
-        .accessibilityIdentifier("explore.pluginMusic")
     }
 
     /// 探索's one ••• (Phase 5 plan, decisions 30 and 36). A native menu from iOS 18; on iOS 17
