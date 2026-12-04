@@ -241,12 +241,12 @@ final class EPUBStyleResolver {
                 guard !family.isEmpty else { return nil }
                 let baseFont: UIFont?
                 if let face = bestVariant(for: family, weight: weight, italic: italic) {
-                    baseFont = UserReaderFontResolver.namedFont(face.postScriptName, size: size)
-                        ?? UserReaderFontResolver.namedFont(face.familyName, size: size)
+                    baseFont = UIFont(name: face.postScriptName, size: size)
+                        ?? UIFont(name: face.familyName, size: size)
                 } else {
                     let name = authoredName.trimmingCharacters(in:
                         .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'")))
-                    baseFont = UserReaderFontResolver.namedFont(name, size: size)
+                    baseFont = UIFont(name: name, size: size)
                 }
                 guard var font = baseFont else { return nil }
                 if weight >= 600 {
