@@ -1,5 +1,6 @@
 import Combine
 import SwiftUI
+import IDuanJu
 
 @MainActor
 final class CacheManagementViewModel: ObservableObject {
@@ -79,6 +80,10 @@ struct CacheManagementView: View {
     @StateObject private var viewModel: CacheManagementViewModel
     @State private var pendingConfirmation: CacheConfirmation?
     @State private var showError = false
+    // 预缓冲档位与维护操作（原片源管理/我的页入口统一挪到这里）
+    @State private var bufferMB = IDuanJuCacheTools.bufferMegabytes
+    @State private var prefetchBytes: Int64 = 0
+    @State private var maintenanceMessage: String?
 
     init(service: CacheManagementService) {
         _viewModel = StateObject(
@@ -120,6 +125,8 @@ struct CacheManagementView: View {
                     cacheSection(for: category)
                 }
 
+                prefetchAndMaintenanceSection
+
                 Section {
                     Button {
                         pendingConfirmation = .all
@@ -155,9 +162,11 @@ struct CacheManagementView: View {
             }
             .task {
                 await viewModel.refresh()
+                prefetchBytes = await IDuanJuCacheTools.prefetchCacheBytes()
             }
             .refreshable {
                 await viewModel.refresh()
+                prefetchBytes = await IDuanJuCacheTools.prefetchCacheBytes()
             }
             .alert(item: $pendingConfirmation) { confirmation in
                 switch confirmation {
@@ -195,7 +204,87 @@ struct CacheManagementView: View {
             } message: {
                 Text(viewModel.errorMessage ?? localized("快取操作失败"))
             }
+            .alert(
+                Text(maintenanceMessage ?? ""),
+                isPresented: Binding(get: { maintenanceMessage != nil }, set: { if !$0 { maintenanceMessage = nil } })
+            ) {
+                Button(localized("确定"), role: .cancel) { maintenanceMessage = nil }
+            }
         }
+    }
+
+    /// 长视频预缓冲档位 + 清空预缓冲/播放/封面缓存 + 重启插件运行时。
+    private var prefetchAndMaintenanceSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(localized("长视频预缓冲"))
+                    .foregroundColor(DSColor.textPrimary)
+                Picker(localized("长视频预缓冲"), selection: $bufferMB) {
+                    ForEach(IDuanJuCacheTools.bufferOptions, id: \.self) { mb in
+                        Text(localized(IDuanJuCacheTools.bufferLabel(mb))).tag(mb)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: bufferMB) { _, value in
+                    IDuanJuCacheTools.bufferMegabytes = value
+                }
+            }
+            .padding(.vertical, 2)
+
+            Button {
+                Task {
+                    prefetchBytes = await IDuanJuCacheTools.clearPrefetchCache()
+                    maintenanceMessage = localized("已清空预缓冲缓存")
+                }
+            } label: {
+                HStack {
+                    Label(localized("清空预缓冲缓存"), systemImage: "externaldrive.badge.xmark")
+                        .foregroundColor(DSColor.textPrimary)
+                    Spacer()
+                    Text(formattedByteCount(prefetchBytes))
+                        .font(DSFont.body)
+                        .foregroundColor(DSColor.textSecondary)
+                        .monospacedDigit()
+                }
+            }
+            .disabled(viewModel.isLoading)
+
+            Button {
+                Task {
+                    await IDuanJuCacheTools.clearPlaybackCache()
+                    maintenanceMessage = localized("播放缓存已清空")
+                }
+            } label: {
+                Label(localized("清空播放缓存"), systemImage: "trash")
+                    .foregroundColor(DSColor.textPrimary)
+            }
+            .disabled(viewModel.isLoading)
+
+            Button {
+                Task {
+                    await IDuanJuCacheTools.clearCoverCache()
+                    maintenanceMessage = localized("封面缓存已清空")
+                }
+            } label: {
+                Label(localized("清空封面缓存"), systemImage: "photo.stack")
+                    .foregroundColor(DSColor.textPrimary)
+            }
+            .disabled(viewModel.isLoading)
+
+            Button {
+                PluginRuntime.unloadAll()
+                maintenanceMessage = localized("已重载所有插件运行时")
+            } label: {
+                Label(localized("重启插件运行时"), systemImage: "arrow.triangle.2.circlepath")
+                    .foregroundColor(DSColor.textPrimary)
+            }
+        } header: {
+            Text(localized("预缓冲与维护"))
+        } footer: {
+            Text(localized("预缓冲在播放时从当前位置向后预先下载到本机，弱网下拖动/连续观看更流畅；短剧仍按预加载后续 3–4 集。"))
+                .dsSectionFooter()
+        }
+        .interfaceSectionSurface()
     }
 
     private func cacheSection(for category: CacheCategory) -> some View {
