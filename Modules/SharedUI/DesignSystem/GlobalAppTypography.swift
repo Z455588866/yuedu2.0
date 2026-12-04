@@ -126,13 +126,27 @@ enum GlobalAppTypography {
         return hasBolderFace(postScriptName) ? postScriptName : nil
     }
 
+    /// Custom-theme UIFont cache, keyed by "name@size". CoreText re-opens the font file
+    /// (getattrlist → CGFontCreateWithPathAndName) on every UIFont(name:) for dynamically
+    /// registered fonts; the bottom bar resolves its labels on every relayout, which showed
+    /// up in MainThreadMonitor stacks as 350-450 ms blocks. UIFont is immutable, so a
+    /// bounded cache is safe.
+    private static let customFontCache = NSCache<NSString, UIFont>()
+    private static func cachedUIFont(_ name: String, size: CGFloat) -> UIFont? {
+        let key = "\(name)@\(Int(size.rounded()))" as NSString
+        if let hit = customFontCache.object(forKey: key) { return hit }
+        guard let font = UIFont(name: name, size: size) else { return nil }
+        customFontCache.setObject(font, forKey: key)
+        return font
+    }
+
     /// Whether the font's family has a bold face to step to. Asked on every font change,
     /// so the answer is kept per name — a family's faces do not change while it is
     /// installed.
     static func hasBolderFace(_ postScriptName: String) -> Bool {
         if let known = bolderFaceCache[postScriptName] { return known }
         let answer: Bool
-        if let font = UIFont(name: postScriptName, size: 17),
+        if let font = cachedUIFont(postScriptName, size: 17),
            let descriptor = font.fontDescriptor.withSymbolicTraits(
                font.fontDescriptor.symbolicTraits.union(.traitBold)
            ) {
@@ -187,7 +201,7 @@ enum GlobalAppTypography {
     ) -> Font {
         observeTypography()
         guard let postScriptName,
-              UIFont(name: postScriptName, size: style.basePointSize) != nil else {
+              cachedUIFont(postScriptName, size: style.basePointSize) != nil else {
             let system = systemDesign == .default
                 ? style.systemFont
                 : .system(style.swiftUIStyle, design: systemDesign)
@@ -217,7 +231,7 @@ enum GlobalAppTypography {
             return .system(size: size, weight: weight, design: systemDesign)
         }
         guard let activePostScriptName,
-              UIFont(name: activePostScriptName, size: size) != nil else {
+              cachedUIFont(activePostScriptName, size: size) != nil else {
             return .system(size: size, weight: weight, design: systemDesign)
         }
         return Font.custom(activePostScriptName, fixedSize: size)
@@ -278,7 +292,7 @@ enum GlobalAppTypography {
         weight: UIFont.Weight?
     ) -> UIFont {
         guard let postScriptName,
-              let customFont = UIFont(name: postScriptName, size: style.basePointSize) else {
+              let customFont = cachedUIFont(postScriptName, size: style.basePointSize) else {
             // The system font: UIKit applies Bold Text to it by itself.
             return UIFont.systemFont(ofSize: style.basePointSize, weight: weight ?? style.defaultUIKitWeight)
         }
