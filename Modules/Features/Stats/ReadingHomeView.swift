@@ -1512,11 +1512,23 @@ struct ReadingHomeView: View {
         return max(0, Int(total))
     }
 
-    private func hasRead(on day: Date) -> Bool {
+    /// Day-set of every session's start, memoized per sessions change. `hasRead(on:)`
+    /// and the streaks used to linear-scan all sessions per call and were called dozens
+    /// of times per body; the set is built once and membership is O(1).
+    @State private var readDayStamp: (sessionsID: ObjectIdentifier, days: Set<Date>)?
+
+    private var readDays: Set<Date> {
         let cal = Calendar.current
-        let start = cal.startOfDay(for: day)
-        let next = cal.date(byAdding: .day, value: 1, to: start)!
-        return stats.sessions.contains { $0.startDate >= start && $0.startDate < next }
+        if let stamp = readDayStamp, stamp.sessionsID == ObjectIdentifier(stats.sessions as NSArray) {
+            return stamp.days
+        }
+        let days = Set(stats.sessions.map { cal.startOfDay(for: $0.startDate) })
+        readDayStamp = (ObjectIdentifier(stats.sessions as NSArray), days)
+        return days
+    }
+
+    private func hasRead(on day: Date) -> Bool {
+        readDays.contains(Calendar.current.startOfDay(for: day))
     }
 
     private var consecutiveDays: Int {
