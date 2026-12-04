@@ -1555,10 +1555,14 @@ struct ReadingHomeView: View {
 
     private var consecutiveDays: Int {
         let cal = Calendar.current
+        // Hoist the set out of the loop: even a cache miss must cost one rebuild per
+        // body, never one per iteration. `hasRead` re-reading `readDays` 400 times was
+        // how a miss turned into hundreds of thousands of `startOfDay` calls.
+        let days = readDays
         let today = cal.startOfDay(for: now)
-        var cursor = hasRead(on: today) ? today : cal.date(byAdding: .day, value: -1, to: today)!
+        var cursor = days.contains(today) ? today : cal.date(byAdding: .day, value: -1, to: today)!
         var count = 0
-        while count < 400, hasRead(on: cursor) {
+        while count < 400, days.contains(cursor) {
             count += 1
             cursor = cal.date(byAdding: .day, value: -1, to: cursor)!
         }
