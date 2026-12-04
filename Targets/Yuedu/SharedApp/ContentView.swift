@@ -219,7 +219,7 @@ struct ContentView: View {
             if importDrainer.activeImportCount > 0 {
                 ProgressView(localized("汇入中，请稍候…"))
                     .padding(DSSpacing.md)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DSRadius.md))
+                    .clearGlassSurface(in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
                     .padding(DSSpacing.md)
             }
         }
@@ -740,8 +740,8 @@ struct NowPlayingMiniPlayer: View {
                     .font(DSFont.fixed(size: 18, weight: .bold))
                     .foregroundStyle(DSColor.textSecondary)
                     .frame(width: 48, height: 48)
-                    .background(.thinMaterial, in: Circle())
-                    .overlay(Circle().stroke(Color.secondary.opacity(0.35), lineWidth: 2))
+                    .clearGlassSurface(in: Circle())
+                    .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 0.7))
             }
             .accessibilityLabel(localized(hub.playbackState == .playing ? "暂停" : "播放"))
             .accessibilityIdentifier("now_playing_reader_play_pause")
