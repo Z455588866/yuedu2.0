@@ -445,7 +445,7 @@ enum RegexHighlightEngine {
         // the italic pass, whose synthesized shear lives in the font matrix and would not
         // survive being rebuilt from a descriptor.
         var font = ReaderFontCascade.preservingPrimary(
-            style.fontPostScriptName.flatMap { UserReaderFontResolver.namedFont($0, size: size) }
+            style.fontPostScriptName.flatMap { UIFont(name: $0, size: size) }
                 ?? publisherFont.withSize(size),
             size: size
         )
