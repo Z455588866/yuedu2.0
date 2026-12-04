@@ -1820,6 +1820,14 @@ struct ReaderView: View {
                 .toolbar(showBars ? .visible : .hidden, for: .navigationBar)
                 .toolbarBackground(.hidden, for: .navigationBar)
                 .toolbarColorScheme(readerColorScheme, for: .navigationBar)
+                // Pin the whole reader content to the reader theme's scheme. iOS draws the
+                // app-switcher snapshots in BOTH appearances on the way to the background,
+                // flipping the trait collection there and back within a third of a second;
+                // unpinned, the open book re-laid itself out once per appearance during that
+                // pass (MainThreadMonitor: `phase background` stalls of 2.5-7.7 s, stack
+                // `ResolvedStyledText sizeThatFits`). With the scheme pinned the flip no
+                // longer reaches the text engine, so the snapshot pass has nothing to relayout.
+                .environment(\.colorScheme, readerColorScheme)
         }
         // What this reader's capsule cover opens, over this reader: another book's narration
         // reopens that book, whose reader takes the narration over (`ReaderView.init`); an
