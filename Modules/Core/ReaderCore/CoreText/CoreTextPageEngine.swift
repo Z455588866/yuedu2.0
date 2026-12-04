@@ -1,6 +1,5 @@
 import CoreText
 import CoreGraphics
-import ImageIO
 import CryptoKit
 import os
 import UIKit
@@ -457,29 +456,8 @@ final class CoreTextPageEngine: PageRenderingProvider, LinkNavigationProviding, 
         let url = renderSettings.readerBackgroundImageURL
         guard cachedReaderBackgroundImageURL != url else { return cachedReaderBackgroundImage }
         cachedReaderBackgroundImageURL = url
-        cachedReaderBackgroundImage = url.flatMap { Self.downsampledBackgroundImage(at: $0) }
+        cachedReaderBackgroundImage = url.flatMap { UIImage(contentsOfFile: $0.path) }
         return cachedReaderBackgroundImage
-    }
-
-    /// Decode the reader-background picture downsampled to screen size. Full-resolution
-    /// `UIImage(contentsOfFile:)` defers decode to first draw on the main thread
-    /// (50-150 ms for a 12 MP photo); `preparingThumbnail` decodes a screen-sized copy
-    /// synchronously here at the moment the background actually changes.
-    private static func downsampledBackgroundImage(at url: URL) -> UIImage? {
-        let screenScale = UIScreen.main.scale
-        let bounds = UIScreen.main.bounds.size
-        let source = CGImageSourceCreateWithURL(url as CFURL, nil)
-        guard let source else { return UIImage(contentsOfFile: url.path) }
-        let maxPixels = max(bounds.width, bounds.height) * screenScale
-        let opts: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixels
-        ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary) else {
-            return UIImage(contentsOfFile: url.path)
-        }
-        return UIImage(cgImage: cg, scale: screenScale, orientation: .up)
     }
 
     func setTextAnnotations(_ annotations: [CoreTextTextAnnotation]) {
