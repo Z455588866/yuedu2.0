@@ -50,9 +50,6 @@ struct NativeReviewTypography: Equatable, Sendable {
         if let family = fontFamily, !family.isEmpty {
             // 自订字体名交给系统回退；字重由调用处的 .fontWeight 兜底，
             // 不依赖任何特定 iOS 版本的 Font 实例方法。
-            if let ui = UserReaderFontResolver.namedFont(family, size: size) {
-                return Font(ui)
-            }
             return Font.custom(family, size: size)
         }
         return Font.system(size: size, weight: weight)
