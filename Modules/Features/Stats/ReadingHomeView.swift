@@ -39,6 +39,7 @@ struct ReadingHomeView: View {
 
     @EnvironmentObject private var store: BookStore
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.scenePhase) private var scenePhase
 
     @Bindable private var gs = GlobalSettings.shared
     @ObservedObject private var stats = ReadingStatsStore.shared
@@ -53,6 +54,9 @@ struct ReadingHomeView: View {
     @State private var autoListenBookID: UUID?
     @State private var showsStats = false
     @State private var now = Date()
+    /// Figures shown by the header and streak cards; rebuilt only when `statsFingerprint`
+    /// changes (see `recomputeStats`). Never written during body evaluation.
+    @State private var statsSnapshot = HomeStatsSnapshot()
 
     @State private var pendingDeleteBook: ReadingBook?
     @State private var showsDeleteConfirm = false
@@ -140,6 +144,16 @@ struct ReadingHomeView: View {
         .onAppear {
             now = Date()
             settleCarousel()
+        }
+        // Rebuilds the cached figures once per real change, never during body evaluation.
+        .onChange(of: statsFingerprint, initial: true) { _, _ in recomputeStats() }
+        // Coming back from the background (often the next day) refreshed the figures
+        // against a stale `now` before; this re-anchors the day and recomputes once.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                now = Date()
+                recomputeStats()
+            }
         }
         .onChange(of: store.books.count) { _, _ in settleCarousel() }
         // 在书架/TTS/任意入口读了一本书时，BookStore 会发出 bookOpened。这里实时把那本
@@ -628,12 +642,16 @@ struct ReadingHomeView: View {
             .scrollClipDisabled()
             .coordinateSpace(.named(Self.carouselSpace))
             .onChange(of: proxy.frame(in: .global), initial: true) { _, global in
-                centeredCoverFrame = CGRect(
+                // Only written when it actually moved: this frame changes on every scroll
+                // tick, and an unconditional `@State` write rebuilt the whole (expensive)
+                // home body each frame — the amplifier behind the scroll-time stalls.
+                let next = CGRect(
                     x: global.minX + (global.width - coverWidth) / 2,
                     y: global.minY + (global.height - coverHeight) / 2,
                     width: coverWidth,
                     height: coverHeight
                 )
+                if next != centeredCoverFrame { centeredCoverFrame = next }
             }
         }
         .frame(height: 360)
@@ -1506,67 +1524,119 @@ struct ReadingHomeView: View {
 
     // MARK: - Stats helpers
 
-    private var todaySeconds: Int {
-        let start = Calendar.current.startOfDay(for: now)
-        let total = stats.totalDuration(in: stats.sessionsInRange(from: start, to: now))
-        return max(0, Int(total))
-    }
+    // Every figure below used to be a computed property evaluated during `body`: the streak
+    // walked up to 400 days and scanned *all* sessions on each step, `longestStreak` mapped
+    // every session again, and the body reads these a dozen times per pass. Because
+    // `centeredCoverFrame` is written on every scroll frame, that ran into hundreds of
+    // thousands of `Calendar.startOfDay` calls per second on the main thread — the watchdog
+    // killed the app six times in the field logs. They now read one snapshot that is rebuilt
+    // only when its inputs actually change (`onChange`, never during body evaluation, so it
+    // cannot loop the way the earlier memo attempt did).
 
-    private func hasRead(on day: Date) -> Bool {
-        let cal = Calendar.current
-        let start = cal.startOfDay(for: day)
-        let next = cal.date(byAdding: .day, value: 1, to: start)!
-        return stats.sessions.contains { $0.startDate >= start && $0.startDate < next }
-    }
-
-    private var consecutiveDays: Int {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: now)
-        var cursor = hasRead(on: today) ? today : cal.date(byAdding: .day, value: -1, to: today)!
-        var count = 0
-        while count < 400, hasRead(on: cursor) {
-            count += 1
-            cursor = cal.date(byAdding: .day, value: -1, to: cursor)!
-        }
-        return count
-    }
-
-    private var longestStreak: Int {
-        let cal = Calendar.current
-        let days = Set(stats.sessions.map { cal.startOfDay(for: $0.startDate) }).sorted()
-        var best = 0, run = 0
-        var prev: Date?
-        for day in days {
-            if let p = prev, day == cal.date(byAdding: .day, value: 1, to: p) { run += 1 }
-            else { run = 1 }
-            best = max(best, run)
-            prev = day
-        }
-        return max(best, consecutiveDays)
-    }
+    private var todaySeconds: Int { statsSnapshot.todaySeconds }
+    private var consecutiveDays: Int { statsSnapshot.consecutiveDays }
+    private var longestStreak: Int { statsSnapshot.longestStreak }
+    private var finishedThisYear: Int { statsSnapshot.finishedThisYear }
 
     private func weekRead(_ index: Int) -> Bool {
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: now)
-        let weekday = cal.component(.weekday, from: today)
-        let mondayOffset = (weekday + 5) % 7
-        let monday = cal.date(byAdding: .day, value: -mondayOffset, to: today)!
-        let day = cal.date(byAdding: .day, value: index, to: monday)!
-        return hasRead(on: day)
+        statsSnapshot.weekRead.indices.contains(index) ? statsSnapshot.weekRead[index] : false
     }
 
-    private var finishedThisYear: Int {
-        let year = Calendar.current.component(.year, from: now)
-        return store.books.filter { book in
-            guard book.currentPosition >= 0.999 else { return false }
-            let d = book.lastOpenedDate ?? book.addedDate
-            return Calendar.current.component(.year, from: d) == year
-        }.count
+    /// O(1) identity of everything the snapshot reads: sessions gained/lost, a book finished
+    /// or added, the clock crossing a minute. Cheap enough to evaluate on every body pass.
+    private var statsFingerprint: Int {
+        var h = stats.sessions.count &* 31 &+ store.books.count
+        h = h &* 31 &+ Int(truncatingIfNeeded: store.mutationRevision)
+        h = h &* 31 &+ Int(now.timeIntervalSince1970 / 60)
+        if let first = stats.sessions.first {
+            h = h &* 31 &+ Int(first.startDate.timeIntervalSinceReferenceDate)
+        }
+        if let last = stats.sessions.last {
+            h = h &* 31 &+ Int(last.startDate.timeIntervalSinceReferenceDate)
+            h = h &* 31 &+ Int(last.duration)
+        }
+        return h
+    }
+
+    /// Rebuilt off the body path: one pass over the sessions builds the day set, and every
+    /// figure is derived from that set instead of re-scanning the sessions.
+    private func recomputeStats() {
+        let cal = Calendar.current
+        let sessions = stats.sessions
+        let today = cal.startOfDay(for: now)
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: today) ?? now
+
+        var todayTotal: TimeInterval = 0
+        var days = Set<Date>()
+        days.reserveCapacity(min(sessions.count, 4096))
+        for session in sessions {
+            let day = cal.startOfDay(for: session.startDate)
+            days.insert(day)
+            if session.startDate >= today && session.startDate < tomorrow {
+                todayTotal += session.duration
+            }
+        }
+
+        var cursor = days.contains(today) ? today : cal.date(byAdding: .day, value: -1, to: today) ?? today
+        var consecutive = 0
+        while consecutive < 400, days.contains(cursor) {
+            consecutive += 1
+            guard let previous = cal.date(byAdding: .day, value: -1, to: cursor) else { break }
+            cursor = previous
+        }
+
+        var longest = 0
+        var run = 0
+        var previousDay: Date?
+        for day in days.sorted() {
+            if let previousDay, cal.date(byAdding: .day, value: 1, to: previousDay) == day {
+                run += 1
+            } else {
+                run = 1
+            }
+            longest = max(longest, run)
+            previousDay = day
+        }
+        longest = max(longest, consecutive)
+
+        let weekday = cal.component(.weekday, from: today)
+        let mondayOffset = (weekday + 5) % 7
+        let monday = cal.date(byAdding: .day, value: -mondayOffset, to: today) ?? today
+        var week = [Bool](repeating: false, count: 7)
+        for index in 0..<7 {
+            if let day = cal.date(byAdding: .day, value: index, to: monday) {
+                week[index] = days.contains(day)
+            }
+        }
+
+        let year = cal.component(.year, from: now)
+        var finished = 0
+        for book in store.books where book.currentPosition >= 0.999 {
+            let date = book.lastOpenedDate ?? book.addedDate
+            if cal.component(.year, from: date) == year { finished += 1 }
+        }
+
+        statsSnapshot = HomeStatsSnapshot(
+            todaySeconds: max(0, Int(todayTotal)),
+            consecutiveDays: consecutive,
+            longestStreak: longest,
+            weekRead: week,
+            finishedThisYear: finished
+        )
     }
 }
 
+/// Precomputed reading figures for the home header. Unlike the old computed properties it
+/// is built once per input change and read in O(1) during `body`.
+private struct HomeStatsSnapshot: Equatable {
+    var todaySeconds = 0
+    var consecutiveDays = 0
+    var longestStreak = 0
+    var weekRead: [Bool] = Array(repeating: false, count: 7)
+    var finishedThisYear = 0
+}
+
 // MARK: - 展台木质背景（一比一复刻青苔展台）
-//
 // 顶部深棕木质展台、向下渐隐到页面色，是青苔展台首页最标志性的质感。
 // 颜色取自官方高清录屏的实测主色（#736C5F / #AAA59A）。
 // 深浅两套：深色模式用更深的棕黑，保证日期大字仍然清晰。

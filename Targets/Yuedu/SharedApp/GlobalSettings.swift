@@ -1706,6 +1706,15 @@ class GlobalSettings {
             self.selectedGlobalFontPostScript = nil
             return
         }
+        // Registration now finishes off-main after the first frame (see
+        // `UserFontStorageManager.prepareFontsOnLaunch`), so the first pass drew the system
+        // fallback for a face that simply was not registered yet. Bumping the revision is
+        // what actually swaps it in: every `GlobalAppTypography` builder reads it, and
+        // `ContentView`'s `typographyRefreshID` includes it so the UIKit chrome
+        // (tab bar / navigation bar) re-applies with the now-resolvable face. Re-assigning
+        // the same name would not: `@Observable` does notify, but `drawnGlobalFont` keeps
+        // its value, so the `.onChange` that bumps the revision never fires.
+        typographyDidChange()
     }
     var userFonts: [UserFontInfo] {
         didSet {

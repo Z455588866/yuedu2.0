@@ -347,7 +347,7 @@ enum ReaderDialogueBubbleMarker {
             || sideStyle.fontWeight != nil
         if hasFontOverride {
             let font = sideStyle.fontPostScriptName
-                .flatMap { UIFont(name: $0, size: size) }
+                .flatMap { UserReaderFontResolver.namedFont($0, size: size) }
                 ?? UserReaderFontResolver.bodyFont(size: size, isBold: isBold)
             attr.addAttribute(.font, value: font, range: range)
             attr.addAttributes(

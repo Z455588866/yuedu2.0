@@ -189,14 +189,22 @@ final class RootTabIconStorageManager: Sendable {
         try iconsDirectoryURL().appendingPathComponent(asset.fileName)
     }
 
-    private func iconsDirectoryURL() throws -> URL {
-        guard let documentsURL = fileManager.urls(
+    /// Resolved once. `fileManager.urls(for:in:)` is not free, and this is reached from the
+    /// root body for every tab on every render — during the tab-bar glass animation that is
+    /// hundreds of calls a second. The Documents directory does not move during a launch.
+    private static let cachedIconsDirectoryURL: URL? = {
+        guard let documentsURL = FileManager.default.urls(
             for: .documentDirectory,
             in: .userDomainMask
-        ).first else {
+        ).first else { return nil }
+        return documentsURL.appendingPathComponent("root-tab-icons", isDirectory: true)
+    }()
+
+    private func iconsDirectoryURL() throws -> URL {
+        guard let url = Self.cachedIconsDirectoryURL else {
             throw RootTabIconStorageError.missingDocumentsDirectory
         }
-        return documentsURL.appendingPathComponent("root-tab-icons", isDirectory: true)
+        return url
     }
 }
 
@@ -233,13 +241,43 @@ enum RootTabIconRenderer {
     /// an icon replaced under the same name is read again.
     private static let preparedImages = ConcurrentCache<UIImage>()
 
+    /// Last call to `attributesOfItem` per file, and when it was made.
+    ///
+    /// `preparedImage` runs from the root view's body for every tab on every render — during
+    /// the tab-bar glass animation that is many times per second, and even a cache *hit* used
+    /// to pay a `getattrlist` system call to build the key (it is in the field log's main
+    /// thread stacks). The modification date only matters to spot an icon replaced under the
+    /// same name, so it is re-read at most once a second.
+    private final class IconModificationStamp: @unchecked Sendable {
+        let modified: Date
+        let checkedAt: Date
+        init(modified: Date, checkedAt: Date) {
+            self.modified = modified
+            self.checkedAt = checkedAt
+        }
+    }
+    private static let iconModificationStamps = ConcurrentCache<IconModificationStamp>()
+
+    @MainActor
+    private static func modificationDate(of url: URL) -> Date? {
+        let key = url.path
+        let now = Date()
+        if let stamp = iconModificationStamps.object(forKey: key),
+           now.timeIntervalSince(stamp.checkedAt) < 1 {
+            return stamp.modified
+        }
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let modified = attributes[.modificationDate] as? Date else { return nil }
+        iconModificationStamps.setObject(
+            IconModificationStamp(modified: modified, checkedAt: now),
+            forKey: key
+        )
+        return modified
+    }
+
     @MainActor
     private static func preparedImage(at url: URL, pointSize: CGFloat, displayScale: CGFloat) -> UIImage? {
-        let modified: Date
-        do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            modified = attributes[.modificationDate] as? Date ?? .distantPast
-        } catch {
+        guard let modified = modificationDate(of: url) else {
             // A missing file is the ordinary "no custom icon here"; nothing to log.
             return nil
         }

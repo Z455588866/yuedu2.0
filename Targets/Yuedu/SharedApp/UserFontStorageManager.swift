@@ -1,7 +1,7 @@
 import CoreText
 import Foundation
 
-struct UserFontInfo: Codable, Equatable, Identifiable {
+struct UserFontInfo: Codable, Equatable, Identifiable, Sendable {
     let id: UUID
     let fileName: String
     let displayName: String
@@ -29,6 +29,31 @@ enum UserFontStorageError: LocalizedError {
 
 final class UserFontStorageManager: Sendable {
     static let shared = UserFontStorageManager()
+
+    /// Font work runs off the main thread: see `prepareFontsOnLaunch`. `userInitiated` so
+    /// the faces are ready by the time the reader can be opened, without ever blocking the
+    /// first frame.
+    private static let launchQueue = DispatchQueue(label: "yd.fonts.launch", qos: .userInitiated)
+
+    /// Everything the app needs from the fonts directory at launch, in one background pass:
+    /// drop superseded copies, register every face, then validate the reader's choice on main.
+    ///
+    /// `CTFontManagerRegisterFontsForURL` with `.process` scope does not survive a relaunch, so
+    /// every cold start re-opens and parses each file — hundreds of ms for a 13–28 MB Chinese
+    /// `.ttc`. Done synchronously in `init` this showed up as `__getattrlist` +
+    /// `FPFontCreateWithPathAndName` blocking the main thread for seconds before the first
+    /// frame. The validation must run *after* registration: asked too early, `UIFont(name:)`
+    /// fails for a face that merely has not been registered yet, and the reader's chosen font
+    /// gets cleared.
+    func prepareFontsOnLaunch(userFonts: [UserFontInfo]) {
+        Self.launchQueue.async { [self] in
+            removeSupersededCopies(keeping: userFonts)
+            registerAllOnLaunch()
+            Task { @MainActor in
+                GlobalSettings.shared.validateGlobalFontSelection()
+            }
+        }
+    }
 
     /// Fonts this app will import. TTC is a TrueType collection: `CoreText` reads one
     /// descriptor per face and registers every face in the file, which is why a single
@@ -172,14 +197,24 @@ final class UserFontStorageManager: Sendable {
         }
     }
 
+    /// Serialises CoreText registration. `CTFontManagerRegisterFontsForURL` is not
+    /// documented as thread-safe, and launch registration now runs on a background queue
+    /// while an import/delete can still land on the main thread — the two must not touch
+    /// the font manager at the same time. Held only around the call itself.
+    private static let registrationLock = NSLock()
+
     /// Undoes `registerFont(at:)` in whichever scope it took. The other scope reports
     /// the URL as not registered, which is the expected outcome, not a failure.
     private static func unregisterFont(at url: URL) {
+        registrationLock.lock()
+        defer { registrationLock.unlock() }
         CTFontManagerUnregisterFontsForURL(url as CFURL, .persistent, nil)
         CTFontManagerUnregisterFontsForURL(url as CFURL, .process, nil)
     }
 
     private static func registerFont(at url: URL) {
+        registrationLock.lock()
+        defer { registrationLock.unlock() }
         var persistentError: Unmanaged<CFError>?
         if CTFontManagerRegisterFontsForURL(url as CFURL, .persistent, &persistentError) {
             return

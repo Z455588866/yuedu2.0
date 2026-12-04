@@ -92,10 +92,22 @@ enum StorageMigration {
         return succeeded
     }
 
+    /// One-shot: the misplaced covers were moved long ago on any install that has run since
+    /// this was added, but the repair kept re-reading and decoding the whole shelf on every
+    /// launch (it sits in `init`, before the first frame). A flag makes later launches free.
+    private static let repairMisplacedCoversDoneKey = "yd_storage_repaired_misplaced_covers_v1"
+
     private static func repairMisplacedCovers(documents: URL, fileManager: FileManager) {
+        guard !UserDefaults.standard.bool(forKey: repairMisplacedCoversDoneKey) else { return }
         let metadataURL = StorageLocations.booksMetadataFile
         guard let data = try? Data(contentsOf: metadataURL),
               let books = try? JSONDecoder().decode([ReadingBook].self, from: data) else {
+            // Nothing to repair (fresh install, or the index is not readable right now —
+            // retry next launch only in the latter case). A missing shelf index is final:
+            // mark it done so later launches skip the decode entirely.
+            if !FileManager.default.fileExists(atPath: metadataURL.path) {
+                UserDefaults.standard.set(true, forKey: repairMisplacedCoversDoneKey)
+            }
             return
         }
 
@@ -106,6 +118,7 @@ enum StorageMigration {
                 fileManager: fileManager
             )
         }
+        UserDefaults.standard.set(true, forKey: repairMisplacedCoversDoneKey)
     }
 
     /// - Returns: `true` when there is nothing left to do for this item, whether it

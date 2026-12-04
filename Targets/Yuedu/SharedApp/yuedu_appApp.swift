@@ -207,9 +207,11 @@ struct yuedu_appApp: App {
                 + "browserEnabled=\(BrowserLayoutFeature.browserEnabled)"
         )
         #endif
-        UserFontStorageManager.shared.removeSupersededCopies(keeping: GlobalSettings.shared.userFonts)
-        UserFontStorageManager.shared.registerAllOnLaunch()
-        GlobalSettings.shared.validateGlobalFontSelection()
+        // 字体注册 / 重复副本清理 / 字体选择校验整体挪到后台串行队列（见
+        // `prepareFontsOnLaunch`）。三项都是磁盘 + CoreText 工作，`.process` 作用域每次
+        // 冷启动都必须重来；以前在 init 里同步做，导入过中文 TTC 的机器上会被
+        // `__getattrlist` / `FPFontCreateWithPathAndName` 拖住数秒，是首屏变慢的直接来源。
+        UserFontStorageManager.shared.prepareFontsOnLaunch(userFonts: GlobalSettings.shared.userFonts)
         GlobalSettings.shared.loadInitialReaderStyleAssetRevision()
 
         // 把用户导入的弹幕源接进 i短剧播放器：播放器现成的弹幕按钮会据此点亮，
@@ -326,7 +328,11 @@ struct yuedu_appApp: App {
                     BookSourceImportConfirmSheet(handler: bookSourceDeepLinkHandler)
                 }
                 .onAppear {
-                    CoreTextFontRegistrationService.cleanupStaleTemporaryFonts()
+                    // Enumerates the temporary directory and stats every file; nothing waits
+                    // for it, and it used to hold the main thread during the first appearance.
+                    Task.detached(priority: .background) {
+                        CoreTextFontRegistrationService.cleanupStaleTemporaryFonts()
+                    }
                     // Remove the retired discover-page cache directory written by
                     // earlier test builds; nothing reads it anymore. No-op once gone.
                     Task.detached(priority: .background) {

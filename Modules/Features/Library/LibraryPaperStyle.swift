@@ -94,15 +94,36 @@ enum PaperFont {
     /// the one thing this page must not look like.
     ///
     /// Main-actor: `UIFont(name:size:)` is, and only views ask for this.
+    ///
+    /// Resolved once per (face, size) and cached, because this is called from `body`: during
+    /// the tab-bar glass animation it ran up to three name lookups per pass, each one a
+    /// FontParser disk hit for an appearance-pack face (getattrlist →
+    /// CGFontCreateWithPathAndName, hundreds of ms).
+    ///
+    /// Only the lookup is cached (the resolved face name, or "" when none resolves). The
+    /// `Font` itself stays `.custom(_:size:)`, which is what follows Dynamic Type here;
+    /// wrapping a fixed-size `UIFont` would pin the title at whatever size it was built at.
+    private nonisolated(unsafe) static let serifCache = NSCache<NSString, NSString>()
+
     @MainActor
     static func serif(_ size: CGFloat, bold: Bool = true) -> Font {
+        let key = "\(bold ? "B" : "R")@\(Int((size * 100).rounded()))" as NSString
+        if let hit = serifCache.object(forKey: key) {
+            return hit.length > 0 ? .custom(hit as String, size: size) : fallbackSerif(size, bold: bold)
+        }
         let names = bold
             ? ["SongtiSC-Bold", "STSongti-SC-Bold", "Songti SC"]
             : ["SongtiSC-Regular", "STSongti-SC-Regular", "Songti SC"]
         for name in names where UIFont(name: name, size: size) != nil {
+            serifCache.setObject(name as NSString, forKey: key)
             return .custom(name, size: size)
         }
-        return .system(size: size, weight: bold ? .semibold : .regular, design: .serif)
+        serifCache.setObject("" as NSString, forKey: key)
+        return fallbackSerif(size, bold: bold)
+    }
+
+    private static func fallbackSerif(_ size: CGFloat, bold: Bool) -> Font {
+        .system(size: size, weight: bold ? .semibold : .regular, design: .serif)
     }
 }
 
