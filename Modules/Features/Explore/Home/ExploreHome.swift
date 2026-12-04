@@ -52,6 +52,9 @@ private struct ExploreHomeRoot: View {
     /// 探索页当前显示哪一面（探索 / 猫元 / 短剧影视 / 音乐）。长按底栏「探索」切换，
     /// 原地替换内容而不是 push 二级页面（maintainer, 2026-12-03）。
     @ObservedObject private var surfaceStore = ExploreSurfaceStore.shared
+    /// 访问过的面留在视图树里（只切 opacity），模仿 i短剧独立 App 的 mountedTabs：
+    /// 切走不销毁、切回来不整棵重建，同时给非当前面注入 rootTabActive=false 停掉轮播/动画。
+    @State private var mountedSurfaces: Set<ExploreSurface> = [.home]
     @State private var exploreSources: [BookSource] = []
     @State private var browserPresentation: BrowserPresentation?
     /// 编辑首页: the sections drawn as cards to show, hide, reorder and open (5d-2).
@@ -112,22 +115,31 @@ private struct ExploreHomeRoot: View {
     /// 当前探索面。
     private var surface: ExploreSurface { surfaceStore.surface }
 
-    /// 长按底栏选中的那一面。三个界面都是整页视图、不自带 `NavigationStack`：
-    /// 嵌在探索自己的栈里，内部的路由仍然 push 到这个栈上，返回行为不变。
+    /// 渲染某一面。`active` 只有该面正显示时为 true：非当前面的 i短剧轮播/动画必须停掉，
+    /// 这正是独立 App `tabSlot` 注入 `rootTabActive` 的做法，避免后台持续重绘烧主线程。
+    /// 三个界面都是整页视图、不自带 `NavigationStack`，嵌在探索自己的栈里。
     @ViewBuilder
-    private var surfaceContent: some View {
-        switch surface {
+    private func surfaceView(_ s: ExploreSurface) -> some View {
+        let active = surface == s
+        switch s {
         case .home:
             EmptyView()
         case .catvod:
             CatVodHomeView()
                 .environmentObject(store)
         case .drama:
-            IDuanJuDramaPortal()
+            IDuanJuDramaPortal(isActive: active)
         case .music:
             // 长按底栏切出的主界面：等同独立 App 的根 tab，不显示返回箭头。
-            IDuanJuMusicPortal(isRootTab: true)
+            IDuanJuMusicPortal(isRootTab: true, isActive: active)
         }
+    }
+
+    /// 访问过的面 + 当前面，稳定排序。当前面直接算进来，避免 onChange 的那一帧延迟。
+    private var effectiveMountedSurfaces: [ExploreSurface] {
+        var set = mountedSurfaces
+        set.insert(surface)
+        return set.sorted { $0.rawValue < $1.rawValue }
     }
 
     /// Whom the defaults are for: a new install's 预设, and 预设配置's 首页配置 (maintainer,
@@ -248,10 +260,20 @@ private struct ExploreHomeRoot: View {
                         // 选取 does, and its ＋ takes the bar's place (maintainer, 2026-10-17).
                         .hidesRootTabBar(showsEditorBars && surface == .home, hasBottomBar: true)
 
-                    if surface != .home {
-                        surfaceContent
-                            .transition(.opacity)
+                    // 访问过的面常驻（只切 opacity / 命中），切走不销毁、切回来不整棵重建；
+                    // 非当前面拿到 isActive=false，内部轮播/动画停掉，不再后台烧主线程。
+                    ForEach(effectiveMountedSurfaces) { s in
+                        if s != .home {
+                            surfaceView(s)
+                                .opacity(surface == s ? 1 : 0)
+                                .allowsHitTesting(surface == s)
+                                .accessibilityHidden(surface != s)
+                                .zIndex(surface == s ? 1 : 0)
+                        }
                     }
+                }
+                .onChange(of: surface) { _, new in
+                    if new != .home { mountedSurfaces.insert(new) }
                 }
                 .exploreRouteDestinations(openBrowser: openBrowser)
                 .homeEditDestinations()

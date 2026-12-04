@@ -66,10 +66,17 @@ private func connectRouterToHost() {
 
 /// i短剧「找剧」首页（红果 / 黄果 / 站点 / 插件聚合）。挂在宿主 NavigationStack 内使用。
 public struct IDuanJuDramaPortal: View {
-    public init() {}
+    /// 这一面是否正显示在宿主前台。独立 App 的 tabSlot 会给每个 tab 注入 `rootTabActive`，
+    /// 切走即变 false，轮播自动翻页 / 动画随之停掉；嵌入式若一直用默认值 true，短剧首页
+    /// 即使被别的面盖住仍在后台每 6 秒翻页重绘，累积成主线程卡顿（iOS 27 日志实证）。
+    /// 宿主须在切面时传入真实活跃状态。
+    private let isActive: Bool
+
+    public init(isActive: Bool = true) { self.isActive = isActive }
 
     public var body: some View {
         HomeView()
+            .environment(\.rootTabActive, isActive)
             .tint(STVTheme.accent)
             .routes()
             .task {
@@ -85,13 +92,17 @@ public struct IDuanJuMusicPortal: View {
     /// 作为长按底栏切出的主界面时为 true：去掉左上角返回箭头那一行。
     /// 作为旧的二级路由页（PluginMusicPortalRoute）时为默认的 false，保留返回键。
     private let isRootTab: Bool
+    /// 同 `IDuanJuDramaPortal.isActive`：这一面不在前台时停掉内部动画 / 轮播，避免后台烧主线程。
+    private let isActive: Bool
 
-    public init(isRootTab: Bool = false) {
+    public init(isRootTab: Bool = false, isActive: Bool = true) {
         self.isRootTab = isRootTab
+        self.isActive = isActive
     }
 
     public var body: some View {
         MusicHomeView(isRootTab: isRootTab)
+            .environment(\.rootTabActive, isActive)
             .tint(STVTheme.accent)
             .routes()
             .task {
