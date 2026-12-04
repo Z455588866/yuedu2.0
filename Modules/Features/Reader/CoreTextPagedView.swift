@@ -329,6 +329,27 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
                 if command.isAutoRead { context.coordinator.resolveAutoReadTurn() }
                 return
             }
+            // 陈旧页码守卫（章节位置无故跳动 G2 的源头）。
+            //
+            // 占位页的 globalPageIndex 是它建出来时的估算号。等真章排完，
+            // `rebuildPageOffsets` 重排了全书页码表，而屏上这个占位页没人通知
+            // （回馈 #118）——它的号码从此是旧坐标系里的名字。拿它当 base 做索引
+            // 加减，再按**当前**表分解，落到的可能是前几章的一页真页：tocJump
+            // 之后继续点按，读者就被拽回 ch655 前面的 ch653（日志 guard=G2）。
+            //
+            // 校验：目标若是一页真页，它烤进去的章节必须还在可见页的邻居章内
+            // （同章或 ±1 章）。越界的 target 是旧页码的产物，整笔拒绝——不翻，
+            // 比翻错好；真章排完后 base 会随 pageIndex(for:) 重锚，下一笔照常。
+            if let targetVC = context.coordinator.displayViewController(at: target),
+               !context.coordinator.isPlaceholderDisplay(targetVC),
+               let targetPosition = (targetVC as? CoreTextReadingPositionProviding)?.coreTextReadingPosition,
+               let visiblePosition = context.coordinator.committedReadingPosition(of: visible),
+               abs(targetPosition.spineIndex - visiblePosition.spineIndex) > 1 {
+                AppLogger.render("[FlipTrace] turnCommand v\(command.version) refused staleBase target=\(target) targetCh=\(targetPosition.spineIndex) visibleCh=\(visiblePosition.spineIndex)")
+                traceRefused(target, "staleBase")
+                if command.isAutoRead { context.coordinator.resolveAutoReadTurn() }
+                return
+            }
             guard target != visiblePage else {
                 traceRefused(target, "samePage")
                 if command.isAutoRead { context.coordinator.resolveAutoReadTurn() }
@@ -2019,7 +2040,7 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
         /// the chapter-start fallback would walk to the wrong neighbour. UIKit reads
         /// nil as "no page that way", which is the honest answer while a chapter is
         /// still paginating.
-        private func committedReadingPosition(of viewController: UIViewController) -> CoreTextReadingPosition? {
+        fileprivate func committedReadingPosition(of viewController: UIViewController) -> CoreTextReadingPosition? {
             if isPlaceholderDisplay(viewController) {
                 return (viewController as? CoreTextReadingPositionProviding)?.coreTextReadingPosition
             }
