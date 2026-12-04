@@ -153,7 +153,13 @@ final class DanmakuController {
         loadTask = Task { [weak self] in
             guard let self else { return }
             do {
-                var loaded = try await DanmakuService.comments(episodeId: episode.episodeId, in: source)
+                // SwiftSoup 解析弹幕页是纯 CPU 的重活：MainThreadMonitor 实测在主线程
+                // 400ms+ 的阻塞栈（2026-12-04）。抓页/解析整个丢到后台线程。
+                let ep = episode
+                let src = source
+                var loaded = try await Task.detached(priority: .userInitiated) {
+                    try await DanmakuService.comments(episodeId: ep.episodeId, in: src)
+                }.value
                 guard !Task.isCancelled else { return }
                 loaded.episodeTitle = episode.title
                 loaded.animeTitle = animeTitle
