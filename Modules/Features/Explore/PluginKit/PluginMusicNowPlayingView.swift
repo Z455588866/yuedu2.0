@@ -286,16 +286,20 @@ struct PluginMusicNowPlayingView: View {
                 get: { displayProgress },
                 set: { dragProgress = $0 }
             ), in: 0...1, onEditingChanged: { editing in
-                if !editing, let p = dragProgress { engine.seek(to: p * engine.duration) }
+                // Pass the fraction, not `p * duration`: for streams whose item duration
+                // is indefinite that product is 0 and every drag sought back to the start.
+                // The engine resolves the real seconds (finite duration → seekable range →
+                // metadata) inside seek(progress:).
+                if !editing, let p = dragProgress { engine.seek(progress: p) }
                 if !editing { dragProgress = nil }
             }) {
                 Text(localized("播放进度"))
             }
             .tint(.white)
             HStack {
-                Text(formatTime(displayProgress * engine.duration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                Text(formatTime(displayProgress * engine.effectiveDuration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
                 Spacer()
-                Text(formatTime(engine.duration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                Text(formatTime(engine.effectiveDuration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
             }
         }
         .padding(.horizontal, 24)
