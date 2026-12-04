@@ -340,9 +340,9 @@ struct CoreTextPageEngineView: UIViewControllerRepresentable {
             // 校验：目标若是一页真页，它烤进去的章节必须还在可见页的邻居章内
             // （同章或 ±1 章）。越界的 target 是旧页码的产物，整笔拒绝——不翻，
             // 比翻错好；真章排完后 base 会随 pageIndex(for:) 重锚，下一笔照常。
-            if let targetVC = context.coordinator.displayViewController(at: target),
-               !context.coordinator.isPlaceholderDisplay(targetVC),
-               let targetPosition = (targetVC as? CoreTextReadingPositionProviding)?.coreTextReadingPosition,
+            let targetVCForCheck = context.coordinator.displayViewController(at: target)
+            if !context.coordinator.isPlaceholderDisplay(targetVCForCheck),
+               let targetPosition = (targetVCForCheck as? CoreTextReadingPositionProviding)?.coreTextReadingPosition,
                let visiblePosition = context.coordinator.committedReadingPosition(of: visible),
                abs(targetPosition.spineIndex - visiblePosition.spineIndex) > 1 {
                 AppLogger.render("[FlipTrace] turnCommand v\(command.version) refused staleBase target=\(target) targetCh=\(targetPosition.spineIndex) visibleCh=\(visiblePosition.spineIndex)")
