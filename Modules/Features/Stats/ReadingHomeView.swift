@@ -1521,7 +1521,15 @@ struct ReadingHomeView: View {
     /// 400 次的循环里，每一次 `hasRead` 都全量重建 Set，几千个 session × 400 次的
     /// `Calendar.startOfDay` 直接把主线程卡死 9~19 秒（watchdog 杀进程）。用 O(1)
     /// 指纹代替：会话只追加、不乱序，count + 首尾日期足以区分两次改动之间。
-    @State private var readDayStamp: (fingerprint: String, days: Set<Date>)?
+    private final class ReadDaysCache {
+        var fingerprint = ""
+        var days: Set<Date> = []
+    }
+
+    /// 引用型缓存：写在类字段里不会触发 SwiftUI 视图失效。
+    /// `readDays` 在 body 计算期间被调用，若缓存写成 `@State`，
+    /// 每次写入都会让视图重新求值——这正是启动/点首页卡死 48 秒的元凶之一。
+    @State private var readDaysCache = ReadDaysCache()
 
     private var sessionsFingerprint: String {
         let s = stats.sessions
@@ -1531,13 +1539,13 @@ struct ReadingHomeView: View {
     }
 
     private var readDays: Set<Date> {
-        let cal = Calendar.current
         let fp = sessionsFingerprint
-        if let stamp = readDayStamp, stamp.fingerprint == fp {
-            return stamp.days
+        if readDaysCache.fingerprint == fp {
+            return readDaysCache.days
         }
-        let days = Set(stats.sessions.map { cal.startOfDay(for: $0.startDate) })
-        readDayStamp = (fp, days)
+        let days = Set(stats.sessions.map { Calendar.current.startOfDay(for: $0.startDate) })
+        readDaysCache.fingerprint = fp
+        readDaysCache.days = days
         return days
     }
 
