@@ -131,7 +131,7 @@ enum GlobalAppTypography {
     /// registered fonts; the bottom bar resolves its labels on every relayout, which showed
     /// up in MainThreadMonitor stacks as 350-450 ms blocks. UIFont is immutable, so a
     /// bounded cache is safe.
-    private static let customFontCache = NSCache<NSString, UIFont>()
+    private nonisolated(unsafe) static let customFontCache = NSCache<NSString, UIFont>()
     private static func cachedUIFont(_ name: String, size: CGFloat) -> UIFont? {
         let key = "\(name)@\(Int(size.rounded()))" as NSString
         if let hit = customFontCache.object(forKey: key) { return hit }
