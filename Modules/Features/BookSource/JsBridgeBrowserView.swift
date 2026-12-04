@@ -837,7 +837,7 @@ struct LegadoReviewBrowserView: View {
                     .foregroundStyle(DSColor.textPrimary)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .clearGlassSurface(in: Capsule())
                     .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
             }
             .buttonStyle(.plain)
