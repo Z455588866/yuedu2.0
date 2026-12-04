@@ -2,11 +2,6 @@ import Foundation
 import os
 #if canImport(Darwin)
 import Darwin
-// Xcode 26 系列 SDK 把 pthread API 拆进独立模块，Darwin 不再转发；
-// pthread_main_thread_np / pthread_mach_thread_np 需要显式导入。
-#if canImport(pthread)
-import pthread
-#endif
 
 /// 抓主线程调用栈（best-effort，纯只读，子线程安全）。
 ///
@@ -26,7 +21,8 @@ private enum MainThreadStackSampler {
                           vm_address_t(bitPattern: ts),
                           vm_size_t(threadCount) * vm_size_t(MemoryLayout<thread_act_t>.size))
         }
-        let mainMach = pthread_mach_thread_np(pthread_main_thread_np())
+        let mainMach = MainThreadMonitor.primedMainMach
+        guard mainMach != 0 else { return [] }
         for i in 0..<Int(threadCount) where ts[i] == mainMach {
             return sample(ts[i])
         }
@@ -119,6 +115,19 @@ enum MainThreadActivity {
 final class MainThreadMonitor: @unchecked Sendable {
     static let shared = MainThreadMonitor()
 
+    #if canImport(Darwin)
+    /// 主线程的 mach port，启动时在主线程上记下。抓栈时用它和 task_threads 的结果比对，
+    /// 避免依赖 pthread_main_thread_np（Xcode 26 SDK 的 Swift 可见面已拿不到它）。
+    fileprivate static var primedMainMach: thread_act_t = 0
+    /// start() 与 notePhase() 都在主线程上被调用，趁那时记录；记不到则抓栈返回空（只读 best-effort）。
+    fileprivate static func primeMainThreadMach() {
+        guard primedMainMach == 0, Thread.isMainThread else { return }
+        primedMainMach = mach_thread_self()
+    }
+    #else
+    fileprivate static func primeMainThreadMach() {}
+    #endif
+
     private let interval: TimeInterval = 0.1
     private let stallThreshold: TimeInterval = 0.25
     private let breadcrumbThreshold: TimeInterval = 0.5
@@ -173,6 +182,7 @@ final class MainThreadMonitor: @unchecked Sendable {
 
     /// Reports a stall the previous run died in, then starts watching. Call once, early.
     func start() {
+        Self.primeMainThreadMach()
         let alreadyStarted = state.withLock { state -> Bool in
             defer { state.started = true }
             return state.started
@@ -192,6 +202,7 @@ final class MainThreadMonitor: @unchecked Sendable {
     /// The scene phase as the app sees it, carried into every stall record: a stall on the
     /// way into the background is the one the watchdog kills for.
     func notePhase(_ phase: String) {
+        Self.primeMainThreadMach()
         let now = Self.now
         state.withLock { state in
             state.phase = phase
