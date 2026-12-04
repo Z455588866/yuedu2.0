@@ -132,6 +132,25 @@ enum GlobalAppTypography {
     /// up in MainThreadMonitor stacks as 350-450 ms blocks. UIFont is immutable, so a
     /// bounded cache is safe.
     private nonisolated(unsafe) static let customFontCache = NSCache<NSString, UIFont>()
+    /// Dynamic-Type-scaled custom fonts, cached by resolved size. SwiftUI's
+    /// `Font.custom(_:size:relativeTo:)` resolves the PostScript name through
+    /// CoreText on EVERY layout pass, and FontParser re-opens the dynamically
+    /// registered font file each time (getattrlist → CGFontCreateWithPathAndName,
+    /// 350-450 ms) — this was the bottom-bar glass animation's stall. Wrapping a
+    /// cached UIFont (`Font(UIFont)`) keeps the look identical without per-pass
+    /// name resolution.
+    private static let scaledFontCache = NSCache<NSString, UIFont>()
+    private static let boldFontCache = NSCache<NSString, UIFont>()
+    private static func cachedScaledUIFont(_ name: String, textStyle: UIFont.TextStyle, baseSize: CGFloat) -> UIFont? {
+        let metrics = UIFontMetrics(forTextStyle: textStyle)
+        let scaledSize = metrics.scaledValue(for: baseSize)
+        let key = "\(name)@\(Int(scaledSize.rounded()))" as NSString
+        if let hit = scaledFontCache.object(forKey: key) { return hit }
+        guard let base = cachedUIFont(name, size: baseSize) else { return nil }
+        let resolved = metrics.scaledFont(for: base)
+        scaledFontCache.setObject(resolved, forKey: key)
+        return resolved
+    }
     private static func cachedUIFont(_ name: String, size: CGFloat) -> UIFont? {
         let key = "\(name)@\(Int(size.rounded()))" as NSString
         if let hit = customFontCache.object(forKey: key) { return hit }
@@ -208,11 +227,15 @@ enum GlobalAppTypography {
             return weight.map { system.weight($0) } ?? system
         }
 
-        let custom = Font.custom(
-            postScriptName,
-            size: style.basePointSize,
-            relativeTo: style.swiftUIStyle
-        )
+        // `Font(UIFont)` from the cache instead of `Font.custom(_:)`: the latter
+        // re-resolves the font name through CoreText on every layout pass.
+        guard let scaled = cachedScaledUIFont(postScriptName, textStyle: style.uiKitStyle, baseSize: style.basePointSize) else {
+            let system = systemDesign == .default
+                ? style.systemFont
+                : .system(style.swiftUIStyle, design: systemDesign)
+            return weight.map { system.weight($0) } ?? system
+        }
+        let custom = Font(scaled)
         let requested = weight ?? style.defaultSwiftUIWeight
         guard isBoldTextActive else {
             return requested.map { custom.weight($0) } ?? custom
@@ -234,7 +257,9 @@ enum GlobalAppTypography {
               cachedUIFont(activePostScriptName, size: size) != nil else {
             return .system(size: size, weight: weight, design: systemDesign)
         }
-        return Font.custom(activePostScriptName, fixedSize: size)
+        // Cached UIFont wrapped in `Font(_:)` — `Font.custom(_:fixedSize:)`
+        // re-opens the font file on every bar-chrome layout pass.
+        return Font(cachedUIFont(activePostScriptName, size: size)!)
             .weight(isBoldTextActive ? boldTextWeight(weight) : weight)
     }
 
@@ -299,9 +324,16 @@ enum GlobalAppTypography {
         let requested = weight ?? style.defaultUIKitWeight
         let resolvedWeight = isBoldTextActive ? boldTextWeight(requested) : requested
 
-        if resolvedWeight.rawValue >= UIFont.Weight.semibold.rawValue,
-           let descriptor = customFont.fontDescriptor.withSymbolicTraits(.traitBold) {
-            return UIFont(descriptor: descriptor, size: style.basePointSize)
+        if resolvedWeight.rawValue >= UIFont.Weight.semibold.rawValue {
+            // Cached: creating a UIFont from a symbolic-traits descriptor re-resolves
+            // the (dynamically registered) font through FontParser each call.
+            let key = "\(customFont.fontName)@\(Int(style.basePointSize.rounded()))@bold" as NSString
+            if let hit = boldFontCache.object(forKey: key) { return hit }
+            if let descriptor = customFont.fontDescriptor.withSymbolicTraits(.traitBold) {
+                let bold = UIFont(descriptor: descriptor, size: style.basePointSize)
+                boldFontCache.setObject(bold, forKey: key)
+                return bold
+            }
         }
         return customFont
     }
