@@ -173,13 +173,6 @@ struct PluginManagerView: View {
                     Button { Task { await refreshSubscriptionAndClean() } } label: {
                         Label(localized("清失效订阅"), systemImage: "trash.slash")
                     }
-                    Divider()
-                    Button { toggleAllAdult(false) } label: {
-                        Label(localized("停用全部 18+"), systemImage: "hand.raised.fill")
-                    }
-                    Button { toggleAllAdult(true) } label: {
-                        Label(localized("启用全部 18+"), systemImage: "hand.raised")
-                    }
                 } label: {
                     Image(systemName: "plus")
                 }
@@ -404,17 +397,6 @@ struct PluginManagerView: View {
         importMessage = removed > 0
             ? String(format: localized("已清除 %d 个失效订阅"), removed)
             : localized("订阅已刷新，无失效订阅")
-    }
-
-    /// 一键停用 / 启用所有 18+ 插件。
-    private func toggleAllAdult(_ on: Bool) {
-        let ids = Set(rows.filter { $0.manifest.adult }.map(\.id))
-        guard !ids.isEmpty else { return }
-        store.setEnabledBatch(ids, on)
-        sync()
-        importMessage = on
-            ? String(format: localized("已启用 %d 个 18+ 插件"), ids.count)
-            : String(format: localized("已停用 %d 个 18+ 插件"), ids.count)
     }
 
     private var updatesSheet: some View {
