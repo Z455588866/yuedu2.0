@@ -1512,57 +1512,19 @@ struct ReadingHomeView: View {
         return max(0, Int(total))
     }
 
-    /// Day-set of every session's start, memoized per sessions change. `hasRead(on:)`
-    /// and the streaks used to linear-scan all sessions per call and were called dozens
-    /// of times per body; the set is built once and membership is O(1).
-    ///
-    /// ⚠️ Key 不能用 `ObjectIdentifier(sessions as NSArray)`：Swift 数组桥接成 NSArray
-    /// 时每次都会分配新对象，身份永不相同，缓存永远不命中——于是连续天数那个最多
-    /// 400 次的循环里，每一次 `hasRead` 都全量重建 Set，几千个 session × 400 次的
-    /// `Calendar.startOfDay` 直接把主线程卡死 9~19 秒（watchdog 杀进程）。用 O(1)
-    /// 指纹代替：会话只追加、不乱序，count + 首尾日期足以区分两次改动之间。
-    private final class ReadDaysCache {
-        var fingerprint = ""
-        var days: Set<Date> = []
-    }
-
-    /// 引用型缓存：写在类字段里不会触发 SwiftUI 视图失效。
-    /// `readDays` 在 body 计算期间被调用，若缓存写成 `@State`，
-    /// 每次写入都会让视图重新求值——这正是启动/点首页卡死 48 秒的元凶之一。
-    @State private var readDaysCache = ReadDaysCache()
-
-    private var sessionsFingerprint: String {
-        let s = stats.sessions
-        let first = s.first?.startDate.timeIntervalSinceReferenceDate ?? -1
-        let last = s.last?.startDate.timeIntervalSinceReferenceDate ?? -1
-        return "\(s.count)|\(first)|\(last)"
-    }
-
-    private var readDays: Set<Date> {
-        let fp = sessionsFingerprint
-        if readDaysCache.fingerprint == fp {
-            return readDaysCache.days
-        }
-        let days = Set(stats.sessions.map { Calendar.current.startOfDay(for: $0.startDate) })
-        readDaysCache.fingerprint = fp
-        readDaysCache.days = days
-        return days
-    }
-
     private func hasRead(on day: Date) -> Bool {
-        readDays.contains(Calendar.current.startOfDay(for: day))
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: day)
+        let next = cal.date(byAdding: .day, value: 1, to: start)!
+        return stats.sessions.contains { $0.startDate >= start && $0.startDate < next }
     }
 
     private var consecutiveDays: Int {
         let cal = Calendar.current
-        // Hoist the set out of the loop: even a cache miss must cost one rebuild per
-        // body, never one per iteration. `hasRead` re-reading `readDays` 400 times was
-        // how a miss turned into hundreds of thousands of `startOfDay` calls.
-        let days = readDays
         let today = cal.startOfDay(for: now)
-        var cursor = days.contains(today) ? today : cal.date(byAdding: .day, value: -1, to: today)!
+        var cursor = hasRead(on: today) ? today : cal.date(byAdding: .day, value: -1, to: today)!
         var count = 0
-        while count < 400, days.contains(cursor) {
+        while count < 400, hasRead(on: cursor) {
             count += 1
             cursor = cal.date(byAdding: .day, value: -1, to: cursor)!
         }
@@ -1571,7 +1533,7 @@ struct ReadingHomeView: View {
 
     private var longestStreak: Int {
         let cal = Calendar.current
-        let days = readDays.sorted()
+        let days = Set(stats.sessions.map { cal.startOfDay(for: $0.startDate) }).sorted()
         var best = 0, run = 0
         var prev: Date?
         for day in days {
