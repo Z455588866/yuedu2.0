@@ -155,7 +155,16 @@ private struct ExploreHomeRoot: View {
     /// competed with the glass tab-bar animation for the main thread. Keyed on the rows'
     /// identity, the aggregation settings and the store's mutation revision (read-state
     /// hides bump it when a book is marked read).
-    @State private var groupsMemo: (key: String, value: [HomeSectionGroup])?
+    ///
+    /// 缓存放在引用型类里，不写 `@State`：`groups` 在 body 计算期间求值，body 里写
+    /// `@State` 会触发 SwiftUI「Modifying state during view update」并再次求值——
+    /// 首页因此反复整页重算，就是点首页卡死的同族问题。类字段的写入不经过属性包装器，
+    /// 不会让视图失效。
+    private final class GroupsCache {
+        var key = ""
+        var value: [HomeSectionGroup] = []
+    }
+    @State private var groupsCache = GroupsCache()
 
     private var groupsKey: String {
         var ids = ""
@@ -168,13 +177,14 @@ private struct ExploreHomeRoot: View {
     /// inputs change; a span, so a main-thread stall during it is named.
     private var groups: [HomeSectionGroup] {
         let key = groupsKey
-        if let memo = groupsMemo, memo.key == key { return memo.value }
+        if groupsCache.key == key { return groupsCache.value }
         let value = SourcePerfTrace.span("home.groups", "rows=\(model.rows.count)", thresholdMs: 16) {
             let lookup = store.copyLookup()
             return model.groups(in: nil, languages: aggregation.readingLanguages,
                                 readFilter: HomeReadFilter(hides: aggregation.hidesRead, isRead: lookup.isRead))
         }
-        groupsMemo = (key, value)
+        groupsCache.key = key
+        groupsCache.value = value
         return value
     }
 
