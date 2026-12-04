@@ -2013,7 +2013,7 @@ private struct HomeFeedPage: View {
                     // Lazy: boards below the fold are neither built nor requested until they are scrolled to.
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if let first = boards.first { HomeHeroSection(feed: BoardCache.shared.feed(first), board: first).id(first.id) }
-                        if source == .hongguo { HomeContinueSection() }
+                        if source == .hongguo { HomeContinueSection(); HomeFavoritesSection() }
                         sections(boards)
                     }
                 }
@@ -2120,6 +2120,15 @@ private struct HomeContinueSection: View {
     var body: some View {
         let items = Array(library.continueWatching.prefix(10))
         if !items.isEmpty { HomeContinueRow(items: items).padding(.top, 24) }
+    }
+}
+
+/// 点红心收藏的剧，与继续观看同格式展示。
+private struct HomeFavoritesSection: View {
+    @ObservedObject private var library = LibraryStore.shared
+    var body: some View {
+        let items = Array(library.favorites.prefix(10))
+        if !items.isEmpty { HomeFavoritesRow(items: items).padding(.top, 24) }
     }
 }
 
@@ -2356,7 +2365,7 @@ private struct PluginEditorialFeed: View {
                         if let first = boards.first {
                             HomeHeroSection(feed: BoardCache.shared.feed(first), board: first).id(first.id)
                         }
-                        if isPrimary { HomeContinueSection() }
+                        if isPrimary { HomeContinueSection(); HomeFavoritesSection() }
                         ForEach(Array(boards.enumerated()), id: \.element.id) { n, b in
                             HomeBoardSection(
                                 feed: BoardCache.shared.feed(b),
@@ -2444,6 +2453,7 @@ private struct DynamicSiteFeed: View {
                         }
                         if isPrimary && isDefaultTab {
                             HomeContinueSection()
+                            HomeFavoritesSection()
                         }
                         if !gridItems.isEmpty {
                             NumberedGrid(items: gridItems, numbered: false, hasMore: pager.hasMore, loading: pager.isLoading) { pager.loadMore() }
@@ -3343,6 +3353,55 @@ struct HomeContinueRow: View {
         if p.series.source.isLongVideo { return Fmt.resume(p) }
         let total = p.series.episodeCount
         return total > 0 ? "看到第 \(p.episodeNumber) 集 · 共 \(total) 集" : "看到第 \(p.episodeNumber) 集"
+    }
+}
+
+/// 我的喜欢: 点过红心的剧, 与继续观看同格式的横向卡片。
+struct HomeFavoritesRow: View {
+    @Environment(\.zoomNS) private var ns
+    @Environment(\.layoutMetrics) private var layout
+    let items: [HGSeries]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            DSSectionHeader(title: "我的喜欢", inset: layout.pagePadding) {
+                NavigationLink(value: Route.favorites) { MoreLabel() }.buttonStyle(.plain).accessibilityIdentifier("home.more.我的喜欢")
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 10) {
+                    ForEach(items) { s in
+                        NavigationLink(value: Route.series(s)) { card(s) }
+                            .buttonStyle(PressScale(scale: 0.98))
+                            .contextMenu { Button("取消喜欢", systemImage: "heart.slash", role: .destructive) { LibraryStore.shared.toggleFavorite(s) } }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 2)
+            }
+            .frame(height: 94)
+            .compatScrollBounceBasedOnSize(axes: .horizontal)
+        }
+    }
+
+    private func card(_ s: HGSeries) -> some View {
+        HStack(spacing: 12) {
+            CoverView(url: s.cover, corner: 10, maxPixelSize: CoverPixels.thumb).frame(width: 52, height: 52 * 4 / 3).zoomSource(s.id, ns)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(s.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(STVTheme.text).lineLimit(1)
+                Text(DS.shelfMeta(s)).font(.system(size: 12)).foregroundStyle(STVTheme.secondary).lineLimit(1).padding(.top, 2)
+                HStack(spacing: 3) {
+                    Image(systemName: "heart.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.red)
+                    Text("已收藏").font(.system(size: 11)).foregroundStyle(STVTheme.secondary)
+                }
+                .padding(.top, 7)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "heart.fill")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.red)
+                .frame(width: 38, height: 38)
+        }
+        .padding(.leading, 10).padding(.trailing, 12).padding(.vertical, 10)
+        .frame(width: 296)
+        .dsCard(18)
     }
 }
 
