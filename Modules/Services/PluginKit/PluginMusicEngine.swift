@@ -71,8 +71,25 @@ final class PluginMusicEngine: ObservableObject {
     }
 
     var progress: Double {
-        guard duration > 0 else { return 0 }
-        return min(max(currentTime / duration, 0), 1)
+        let d = effectiveDuration
+        guard d > 0 else { return 0 }
+        return min(max(currentTime / d, 0), 1)
+    }
+
+    /// The duration the UI should scrub against. Streams whose `AVPlayerItem.duration`
+    /// stays indefinite still expose a seekable window and carry a metadata duration;
+    /// falling back through those (instead of raw `duration`, which starts at 0) is what
+    /// lets the slider work before / without a finite item duration.
+    var effectiveDuration: Double {
+        if let item = player?.currentItem {
+            let d = item.duration
+            if d.isFinite, d.seconds > 0 { return d.seconds }
+            if let range = item.seekableTimeRanges.last?.timeRangeValue {
+                let end = (range.start + range.duration).seconds
+                if end.isFinite, end > 0 { return end }
+            }
+        }
+        return duration > 0 ? duration : (currentTrack?.duration ?? 0)
     }
 
     // MARK: Internals
@@ -88,6 +105,17 @@ final class PluginMusicEngine: ObservableObject {
     private var shouldResumeAfterInterruption = false
     private var generation = 0   // guards async resolve/lyric results against rapid track changes
     private var sleepTimer: Task<Void, Never>?
+    /// A user seek is in flight. The 0.25 s time observer fires with the *pre-seek* time
+    /// while AVPlayer is still moving the playhead; writing that back made the scrubber
+    /// snap to its old spot, which reads as "dragging does nothing".
+    private var isSeeking = false
+    /// Invalidates a seek's completion when a newer seek (or teardown) supersedes it.
+    private var seekToken = 0
+    /// Apple QA1820 smooth-scrubbing: the latest requested time (seconds). Completion
+    /// handlers chase this instead of firing a new seek on every drag tick, which would
+    /// cancel the in-flight seek and leave the playhead stuck. Stored as Double (not
+    /// CMTime) to stay trivially Sendable under Swift 6 strict concurrency.
+    private var chaseTime: Double?
     private static let favoritesKey = "plugin.music.favorites"
 
     private init() {
@@ -217,13 +245,62 @@ final class PluginMusicEngine: ObservableObject {
         loadCurrent()
     }
 
+    /// Seek to a fraction (0...1) of the track. The UI uses this instead of multiplying
+    /// by `duration` itself — for streams whose `item.duration` is indefinite that product
+    /// is `p * 0 == 0`, i.e. every drag sought back to the start. Resolution happens here
+    /// through `effectiveDuration` (finite item duration → seekable range → metadata seed).
+    func seek(progress fraction: Double) {
+        seek(to: min(max(fraction, 0), 1) * effectiveDuration)
+    }
+
+    /// Seek to an absolute position, following Apple QA1820 "smooth scrubbing":
+    /// pause first, remember the latest target, and let each seek's completion launch the
+    /// next one — issuing seeks in rapid succession otherwise cancels the in-flight seek
+    /// and the playhead never arrives. `currentTime` is updated immediately so the handle
+    /// follows the finger, while the time observer stays suppressed until the chain settles.
     func seek(to seconds: Double) {
-        guard let player, duration > 0 else { return }
-        let t = CMTime(seconds: min(max(seconds, 0), duration), preferredTimescale: 600)
-        player.seek(to: t)
-        currentTime = t.seconds
+        guard player != nil else { return }
+        let target = max(0, seconds)
+        chaseTime = target
+        if isPlaying { player?.pause() }   // QA1820: pause while the playhead moves
+        currentTime = target               // handle follows the finger immediately
         updateNowPlaying()
         updateActiveLyric()
+        if isSeeking { return }            // in-flight completion will chase `chaseTime`
+        startChase()
+    }
+
+    /// Issues the pending `chaseTime` seek. Also called recursively from a completion
+    /// that noticed a newer target — QA1820 chains seeks this way instead of letting the
+    /// caller fire overlapping seeks that cancel each other.
+    private func startChase() {
+        guard let target = chaseTime else { return }
+        isSeeking = true
+        let token = seekToken + 1
+        seekToken = token
+        let cmTarget = CMTime(seconds: target, preferredTimescale: 600)
+        // QA1820: zero tolerance lands on the requested frame. Completion (not the 0.25 s
+        // observer) is the only place allowed to re-enable observer write-back.
+        // Capture only value types + weak self so the @Sendable completion is Swift 6 safe.
+        player?.seek(to: cmTarget, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.seekToken == token else { return }
+                // A newer target landed while this seek was in flight — chain into it.
+                if let newer = self.chaseTime, abs(newer - target) > 0.001 {
+                    self.startChase()
+                    return
+                }
+                self.isSeeking = false
+                self.chaseTime = nil
+                // Re-sync to the real playhead (a buffered target may land slightly early).
+                self.currentTime = self.player?.currentTime().seconds ?? target
+                // Resume only if the user still wants playback. Do NOT use a snapshot:
+                // a sleep timer / interruption / manual pause during the seek must win.
+                if self.isPlaying { self.player?.play() }
+                self.updateNowPlaying()
+                self.updateActiveLyric()
+            }
+        }
     }
 
     func setQuality(_ q: PluginMusicQuality) {
@@ -289,7 +366,10 @@ final class PluginMusicEngine: ObservableObject {
         isLoading = true
         statusMessage = nil
         currentTime = 0
-        duration = 0
+        // Seed from the track's metadata so the scrubber has a usable range before the
+        // item reports a finite duration (streams can stay indefinite). onTime / the
+        // player replace this with the authoritative value once it is known.
+        duration = track.duration
         lyrics = []
         activeLyricIndex = 0
         coverImage = nil
@@ -412,6 +492,11 @@ final class PluginMusicEngine: ObservableObject {
     }
 
     private func teardownPlayer() {
+        // Invalidate any in-flight seek so its completion cannot write the old track's
+        // playhead/time into the new one (切歌、换源、stop 都走这里).
+        seekToken += 1
+        isSeeking = false
+        chaseTime = nil
         if let player, let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
@@ -423,6 +508,9 @@ final class PluginMusicEngine: ObservableObject {
     }
 
     private func onTime(_ t: Double) {
+        // QA1820: while a seek chain is settling the observer still reports the OLD
+        // playhead. Writing it back is exactly what made the handle snap back.
+        guard !isSeeking else { return }
         currentTime = t
         if let item = player?.currentItem {
             let d = item.duration.seconds
