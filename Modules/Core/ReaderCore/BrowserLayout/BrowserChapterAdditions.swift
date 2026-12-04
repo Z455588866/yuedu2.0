@@ -87,7 +87,8 @@ final class BrowserChapterAdditions: BrowserLayoutResourceProviding {
         case .bubble(let count):
             return Self.bubbleImage(count: count, pointSize: settings.fontSize, textColor: settings.textColor)
         case .card(let content):
-            let font = UIFont(name: UserReaderFontResolver.selectedPostScriptName ?? "", size: settings.fontSize)
+            let font = UserReaderFontResolver.selectedPostScriptName
+                .flatMap { UserReaderFontResolver.namedFont($0, size: settings.fontSize) }
                 ?? .systemFont(ofSize: settings.fontSize)
             return await ReviewCardRaster.image(card: content, columnWidth: max(1, renderWidth),
                                                 reader: .init(font: font, textColor: settings.textColor))
