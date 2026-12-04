@@ -165,15 +165,30 @@ final class NovelFonts: ObservableObject {
     }
 
     /// The UIFont for a reader font id (falls back to 苹方 until the font is available).
+    /// Cached by "id@size@bold": NovelPager calls this per chapter layout, and every
+    /// `UIFont(name:)` on a process-registered font makes FontParser re-open the file
+    /// (getattrlist → CGFontCreateWithPathAndName). NSCache is thread-safe.
+    private static let fontCache = NSCache<NSString, UIFont>()
     nonisolated static func font(_ id: String, size: CGFloat, bold: Bool = false) -> UIFont {
+        let key = "\(id)@\(Int(size.rounded()))@\(bold)" as NSString
+        if let hit = fontCache.object(forKey: key) { return hit }
+        let resolved: UIFont
         if let e = all.first(where: { $0.id == id }), let ps = postScriptName(e) {
-            if bold, ps == "STSongti-SC-Regular", let f = UIFont(name: "STSongti-SC-Bold", size: size) { return f }
-            if let f = UIFont(name: ps, size: size) {
-                guard bold, let d = f.fontDescriptor.withSymbolicTraits(.traitBold) else { return f }
-                return UIFont(descriptor: d, size: size)
+            if bold, ps == "STSongti-SC-Regular", let f = UIFont(name: "STSongti-SC-Bold", size: size) {
+                resolved = f
+            } else if let f = UIFont(name: ps, size: size) {
+                guard bold, let d = f.fontDescriptor.withSymbolicTraits(.traitBold) else {
+                    return f
+                }
+                resolved = UIFont(descriptor: d, size: size)
+            } else {
+                resolved = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
             }
+        } else {
+            resolved = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
         }
-        return .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        fontCache.setObject(resolved, forKey: key)
+        return resolved
     }
 }
 
