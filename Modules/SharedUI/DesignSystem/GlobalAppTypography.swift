@@ -139,8 +139,8 @@ enum GlobalAppTypography {
     /// 350-450 ms) — this was the bottom-bar glass animation's stall. Wrapping a
     /// cached UIFont (`Font(UIFont)`) keeps the look identical without per-pass
     /// name resolution.
-    private static let scaledFontCache = NSCache<NSString, UIFont>()
-    private static let boldFontCache = NSCache<NSString, UIFont>()
+    private nonisolated(unsafe) static let scaledFontCache = NSCache<NSString, UIFont>()
+    private nonisolated(unsafe) static let boldFontCache = NSCache<NSString, UIFont>()
     private static func cachedScaledUIFont(_ name: String, textStyle: UIFont.TextStyle, baseSize: CGFloat) -> UIFont? {
         let metrics = UIFontMetrics(forTextStyle: textStyle)
         let scaledSize = metrics.scaledValue(for: baseSize)
