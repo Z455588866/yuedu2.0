@@ -1,5 +1,43 @@
 import Foundation
 
+/// 主 App「设置 → 缓存管理」用的门面：把预缓冲档位与各播放/封面缓存操作暴露给宿主。
+/// 内部类型保持 internal，宿主只通过这里调用。
+public enum IDuanJuCacheTools {
+    /// 长视频预缓冲档位（MB），0 = 关。
+    public static var bufferOptions: [Int] { BufferSettings.options }
+    public static var bufferMegabytes: Int {
+        get { BufferSettings.megabytes }
+        set { BufferSettings.megabytes = newValue }
+    }
+    public static func bufferLabel(_ mb: Int) -> String { BufferSettings.label(mb) }
+
+    /// 预缓冲磁盘占用。
+    public static func prefetchCacheBytes() async -> Int64 {
+        await Task.detached { PrefetchStore.shared.totalBytes() }.value
+    }
+
+    /// 清空预缓冲磁盘缓存（后台执行，返回清空后的占用，应为 0）。
+    @discardableResult
+    public static func clearPrefetchCache() async -> Int64 {
+        await Task.detached {
+            PrefetchStore.shared.clearAll()
+            return PrefetchStore.shared.totalBytes()
+        }.value
+    }
+
+    /// 清空短剧播放缓存（已下载解密的本集文件）。
+    public static func clearPlaybackCache() async {
+        await Task.detached {
+            try? FileManager.default.removeItem(at: EpisodePlaybackLoader.cacheDir)
+        }.value
+    }
+
+    /// 清空封面内存与磁盘缓存。
+    public static func clearCoverCache() async {
+        await CoverStore.shared.clear()
+    }
+}
+
 /// Byte-budget pre-buffering for long-video (adult) sources.
 /// AVPlayer's `preferredForwardBufferDuration` is time-based and capped by the system, so we pre-download
 /// on our side instead: the loopback proxy (`LocalHLSProxy`) serves HLS segments / MP4 ranges from a disk
