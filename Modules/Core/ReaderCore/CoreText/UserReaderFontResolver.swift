@@ -3,10 +3,25 @@ import CoreText
 import UIKit
 
 enum UserReaderFontResolver {
+    /// Cache for name-resolved custom fonts. Dynamically (process-) registered
+    /// fonts are re-opened from disk by FontParser on EVERY `UIFont(name:)`
+    /// lookup (getattrlist → CGFontCreateWithPathAndName); the reader resolves
+    /// its font per style segment and per title, which showed up in
+    /// MainThreadMonitor stacks as hundreds of ms per chapter layout. UIFont is
+    /// immutable, so caching by "name@size" is safe. NSCache is thread-safe.
+    private nonisolated(unsafe) static let namedFontCache = NSCache<NSString, UIFont>()
+    static func namedFont(_ name: String, size: CGFloat) -> UIFont? {
+        let key = "\(name)@\(Int(size.rounded()))" as NSString
+        if let hit = namedFontCache.object(forKey: key) { return hit }
+        guard let font = UIFont(name: name, size: size) else { return nil }
+        namedFontCache.setObject(font, forKey: key)
+        return font
+    }
+
     /// Reader policy applied before EPUB measurement, not an author CSS mutation.
     /// Nil/unavailable selections leave the publication resolver in control.
     static func epubOverride(postScriptName: String?, size: CGFloat, weight: Int, italic: Bool) -> UIFont? {
-        guard let postScriptName, let base = UIFont(name: postScriptName, size: size) else { return nil }
+        guard let postScriptName, let base = namedFont(postScriptName, size: size) else { return nil }
         var font = weight >= 600 ? boldVersion(of: base, size: size) : base
         if italic && !font.fontDescriptor.symbolicTraits.contains(.traitItalic) {
             var traits = font.fontDescriptor.symbolicTraits
@@ -70,7 +85,7 @@ enum UserReaderFontResolver {
     static func titleFont(size: CGFloat, weight: ChapterTitleWeight, postScriptName: String?) -> UIFont {
         let resolvedName = postScriptName ?? selectedPostScriptName
         let baseFont: UIFont
-        if let resolvedName, let named = UIFont(name: resolvedName, size: size) {
+        if let resolvedName, let named = namedFont(resolvedName, size: size) {
             baseFont = named
         } else {
             baseFont = UIFont.systemFont(ofSize: size, weight: weight.uiFontWeight)
@@ -80,7 +95,7 @@ enum UserReaderFontResolver {
 
     private static func selectedFont(size: CGFloat) -> UIFont? {
         guard let postScriptName = selectedPostScriptName else { return nil }
-        return UIFont(name: postScriptName, size: size)
+        return namedFont(postScriptName, size: size)
     }
 
     /// Coerce `font` to `weight`. Uses the weight trait so system and most named
