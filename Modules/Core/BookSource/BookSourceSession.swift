@@ -186,7 +186,12 @@ final class BookSourceSession: Sendable {
     /// enough to cover a fan-out's working set: source validation runs 6 sources at a
     /// time and each walks five stages, so at the old limit of 8 the cache was over
     /// capacity almost immediately.
-    private static let cacheLimit = 32
+    ///
+    /// 32 是够覆盖单次 fan-out，但覆盖不了整库：设备上有 47 个书源时，冷启动
+    /// 全量校验会在 32/47 处反复淘汰、重建 JSContext（日志里每次 84–169ms 的
+    /// `js.runtimeCreate`）。提到 64 让所有源各留一个会话，淘汰只在真正超过
+    /// 库大小时发生。只放宽容量上限，会话的键、状态与 LRU 淘汰逻辑不变。
+    private static let cacheLimit = 64
 
     // MARK: - 长时间后台后的恢复
 
