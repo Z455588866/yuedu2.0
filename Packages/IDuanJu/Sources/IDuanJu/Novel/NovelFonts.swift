@@ -73,13 +73,27 @@ final class NovelFonts: ObservableObject {
         }
     }
 
+    /// Name-resolved probes, cached. `isReady` runs once per row while the font list is
+    /// built; on a process-registered face every `UIFont(name:)` re-opens the file
+    /// (getattrlist → CGFontCreateWithPathAndName, hundreds of ms), so a scroll through the
+    /// list stalled the main thread. Invalidated by `register` whenever a face is installed.
+    nonisolated(unsafe) private static let probeCache = NSCache<NSString, NSNumber>()
+
+    private static func available(_ name: String) -> Bool {
+        let key = name as NSString
+        if let hit = probeCache.object(forKey: key) { return hit.boolValue }
+        let ok = UIFont(name: name, size: 12) != nil
+        probeCache.setObject(NSNumber(value: ok), forKey: key)
+        return ok
+    }
+
     func isReady(_ id: String) -> Bool {
         guard let e = Self.all.first(where: { $0.id == id }) else { return false }
         switch e.kind {
         case .system: return true
-        case .installed(let ps), .apple(let ps): return UIFont(name: ps, size: 12) != nil
+        case .installed(let ps), .apple(let ps): return Self.available(ps)
         case .remote:
-            if let ps = Self.storedName(id), UIFont(name: ps, size: 12) != nil { return true }
+            if let ps = Self.storedName(id), Self.available(ps) { return true }
             return register(e)
         }
     }
@@ -93,8 +107,10 @@ final class NovelFonts: ObservableObject {
         if !registered.contains(e.id) {
             CTFontManagerRegisterFontsForURL(f as CFURL, .process, nil)
             registered.insert(e.id)
+            // A face just became resolvable — the probe answers cached before this are stale.
+            Self.probeCache.removeAllObjects()
         }
-        return UIFont(name: ps, size: 12) != nil
+        return Self.available(ps)
     }
 
     /// Makes the font available (download / system asset).
@@ -165,15 +181,30 @@ final class NovelFonts: ObservableObject {
     }
 
     /// The UIFont for a reader font id (falls back to 苹方 until the font is available).
+    /// Cached by "id@size@bold": NovelPager calls this per chapter layout, and every
+    /// `UIFont(name:)` on a process-registered font makes FontParser re-open the file
+    /// (getattrlist → CGFontCreateWithPathAndName). NSCache is thread-safe.
+    private nonisolated(unsafe) static let fontCache = NSCache<NSString, UIFont>()
     nonisolated static func font(_ id: String, size: CGFloat, bold: Bool = false) -> UIFont {
+        let key = "\(id)@\(Int(size.rounded()))@\(bold)" as NSString
+        if let hit = fontCache.object(forKey: key) { return hit }
+        let resolved: UIFont
         if let e = all.first(where: { $0.id == id }), let ps = postScriptName(e) {
-            if bold, ps == "STSongti-SC-Regular", let f = UIFont(name: "STSongti-SC-Bold", size: size) { return f }
-            if let f = UIFont(name: ps, size: size) {
-                guard bold, let d = f.fontDescriptor.withSymbolicTraits(.traitBold) else { return f }
-                return UIFont(descriptor: d, size: size)
+            if bold, ps == "STSongti-SC-Regular", let f = UIFont(name: "STSongti-SC-Bold", size: size) {
+                resolved = f
+            } else if let f = UIFont(name: ps, size: size) {
+                guard bold, let d = f.fontDescriptor.withSymbolicTraits(.traitBold) else {
+                    return f
+                }
+                resolved = UIFont(descriptor: d, size: size)
+            } else {
+                resolved = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
             }
+        } else {
+            resolved = .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
         }
-        return .systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+        fontCache.setObject(resolved, forKey: key)
+        return resolved
     }
 }
 
