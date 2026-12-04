@@ -94,26 +94,13 @@ enum PaperFont {
     /// the one thing this page must not look like.
     ///
     /// Main-actor: `UIFont(name:size:)` is, and only views ask for this.
-    ///
-    /// Resolved once per (face, size) and cached: this is called from `body`, so during the
-    /// tab-bar glass animation it ran up to three name lookups per pass — each one a
-    /// FontParser disk hit for an appearance-pack face (getattrlist →
-    /// CGFontCreateWithPathAndName, hundreds of ms).
-    @MainActor
-    private static let serifCache = NSCache<NSString, UIFont>()
-
     @MainActor
     static func serif(_ size: CGFloat, bold: Bool = true) -> Font {
-        let key = "\(bold ? "B" : "R")@\(Int(size.rounded()))" as NSString
-        if let hit = serifCache.object(forKey: key) { return Font(hit) }
         let names = bold
             ? ["SongtiSC-Bold", "STSongti-SC-Bold", "Songti SC"]
             : ["SongtiSC-Regular", "STSongti-SC-Regular", "Songti SC"]
-        for name in names {
-            if let font = UIFont(name: name, size: size) {
-                serifCache.setObject(font, forKey: key)
-                return Font(font)
-            }
+        for name in names where UIFont(name: name, size: size) != nil {
+            return .custom(name, size: size)
         }
         return .system(size: size, weight: bold ? .semibold : .regular, design: .serif)
     }
