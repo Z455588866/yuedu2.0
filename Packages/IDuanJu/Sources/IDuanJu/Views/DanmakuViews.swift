@@ -212,9 +212,6 @@ enum DanmakuLayout {
         let badge: String
         let lane: Int
         let width: CGFloat
-        /// Estimated text-only width, precomputed at layout time so the 60 fps Canvas
-        /// draw pass never calls `resolve(Text).measure` per merged comment per frame.
-        let textWidth: CGFloat
         var id: String { item.id }
     }
 
@@ -235,13 +232,12 @@ enum DanmakuLayout {
 
     static func layout(_ items: [HGDanmaku], rows: Int, screen: CGFloat, font: CGFloat, duration: Double, likesPriority: Bool) -> [Placed] {
         let rows = max(1, rows)
-        struct C { let item: HGDanmaku; let text: String; let badge: String; let width: CGFloat; let textWidth: CGFloat; let idx: Int }
+        struct C { let item: HGDanmaku; let text: String; let badge: String; let width: CGFloat; let idx: Int }
         var cs: [C] = items.enumerated().map { i, it in
             let text = DanmakuText.display(it.text)
             let badge = it.count > 1 ? "×\(it.count)" : ""
-            let tw = estimateWidth(text, font: font)
-            let w = tw + (badge.isEmpty ? 0 : estimateWidth(badge, font: font * 0.8) + 6)
-            return C(item: it, text: text, badge: badge, width: w, textWidth: tw, idx: i)
+            let w = estimateWidth(text, font: font) + (badge.isEmpty ? 0 : estimateWidth(badge, font: font * 0.8) + 6)
+            return C(item: it, text: text, badge: badge, width: w, idx: i)
         }
         cs.sort { a, b in
             if a.item.time != b.item.time { return a.item.time < b.item.time }
@@ -278,7 +274,7 @@ enum DanmakuLayout {
             if best >= 0 { tracks[best].removeLast(); tracks[best].append(c) }
         }
         var out: [Placed] = []
-        for k in 0..<rows { for c in tracks[k] { out.append(Placed(item: c.item, text: c.text, badge: c.badge, lane: k, width: c.width, textWidth: c.textWidth)) } }
+        for k in 0..<rows { for c in tracks[k] { out.append(Placed(item: c.item, text: c.text, badge: c.badge, lane: k, width: c.width)) } }
         return out.sorted { $0.item.time < $1.item.time }
     }
 }
@@ -535,7 +531,7 @@ struct DanmakuOverlay: View {
                 text.shading = .color(color)
                 contentCtx.draw(text, at: CGPoint(x: x, y: y), anchor: .leading)
                 if merged {
-                    let tw = p.textWidth
+                    let tw = text.measure(in: CGSize(width: 2000, height: 100)).width
                     var badge = contentCtx.resolve(Text(p.badge).font(.system(size: font * 0.8, weight: .heavy)))
                     badge.shading = .color(.black.opacity(0.78))
                     contentCtx.draw(badge, at: CGPoint(x: x + tw + 4.8, y: y + 0.8), anchor: .leading)
