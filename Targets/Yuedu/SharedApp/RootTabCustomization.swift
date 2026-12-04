@@ -238,7 +238,7 @@ enum RootTabIconRenderer {
     /// date is re-checked at most once per second per path; the image cache key already
     /// includes the date, so a changed icon is still re-read.
     private static let statLock = NSLock()
-    private static var statCache: [String: (date: Date, checkedAt: Date)] = [:]
+    private nonisolated(unsafe) static var statCache: [String: (date: Date, checkedAt: Date)] = [:]
 
     @MainActor
     private static func preparedImage(at url: URL, pointSize: CGFloat, displayScale: CGFloat) -> UIImage? {
