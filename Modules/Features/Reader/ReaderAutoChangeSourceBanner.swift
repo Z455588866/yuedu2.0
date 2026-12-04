@@ -36,7 +36,7 @@ struct ReaderAutoChangeSourceBanner: View {
         .font(DSFont.subheadline.weight(.semibold))
         .padding(.horizontal, DSSpacing.lg)
         .padding(.vertical, DSSpacing.md)
-        .background(.regularMaterial, in: Capsule())
+        .clearGlassSurface(in: Capsule())
         .shadow(color: DSColor.shadow, radius: DSSpacing.sm, y: DSSpacing.xs)
         .environment(\.colorScheme, colorScheme)
         .accessibilityHidden(true)
