@@ -9,7 +9,7 @@ enum UserReaderFontResolver {
     /// its font per style segment and per title, which showed up in
     /// MainThreadMonitor stacks as hundreds of ms per chapter layout. UIFont is
     /// immutable, so caching by "name@size" is safe. NSCache is thread-safe.
-    private static let namedFontCache = NSCache<NSString, UIFont>()
+    private nonisolated(unsafe) static let namedFontCache = NSCache<NSString, UIFont>()
     static func namedFont(_ name: String, size: CGFloat) -> UIFont? {
         let key = "\(name)@\(Int(size.rounded()))" as NSString
         if let hit = namedFontCache.object(forKey: key) { return hit }
