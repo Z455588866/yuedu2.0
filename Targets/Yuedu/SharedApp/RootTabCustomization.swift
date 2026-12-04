@@ -233,33 +233,15 @@ enum RootTabIconRenderer {
     /// an icon replaced under the same name is read again.
     private static let preparedImages = ConcurrentCache<UIImage>()
 
-    /// Stat-result cache: `attributesOfItem` is a filesystem round-trip on the main
-    /// thread for every tab on every root body. Icons change rarely, so the modification
-    /// date is re-checked at most once per second per path; the image cache key already
-    /// includes the date, so a changed icon is still re-read.
-    private static let statLock = NSLock()
-    private nonisolated(unsafe) static var statCache: [String: (date: Date, checkedAt: Date)] = [:]
-
     @MainActor
     private static func preparedImage(at url: URL, pointSize: CGFloat, displayScale: CGFloat) -> UIImage? {
-        let now = Date()
-        statLock.lock()
-        let previous = statCache[url.path]
-        statLock.unlock()
         let modified: Date
-        if let previous, now.timeIntervalSince(previous.checkedAt) < 1.0 {
-            modified = previous.date
-        } else {
-            do {
-                let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-                modified = attributes[.modificationDate] as? Date ?? .distantPast
-                statLock.lock()
-                statCache[url.path] = (modified, now)
-                statLock.unlock()
-            } catch {
-                // A missing file is the ordinary "no custom icon here"; nothing to log.
-                return nil
-            }
+        do {
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            modified = attributes[.modificationDate] as? Date ?? .distantPast
+        } catch {
+            // A missing file is the ordinary "no custom icon here"; nothing to log.
+            return nil
         }
         let key = "\(url.path)|\(modified.timeIntervalSince1970)|\(pointSize)|\(displayScale)"
         if let cached = preparedImages.object(forKey: key) { return cached }
