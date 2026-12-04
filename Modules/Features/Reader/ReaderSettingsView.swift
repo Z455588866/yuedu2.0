@@ -1084,7 +1084,7 @@ struct ReaderSettingsView: View {
         let resolvedWeight: Font.Weight = isBold ? .bold : weight
         if let postScript = settings.selectedReaderFontPostScript,
            !postScript.isEmpty,
-           let uiFont = UserReaderFontResolver.namedFont(postScript, size: size) {
+           let uiFont = UIFont(name: postScript, size: size) {
             if isBold,
                let descriptor = uiFont.fontDescriptor.withSymbolicTraits(.traitBold) {
                 return Font(UIFont(descriptor: descriptor, size: size) as CTFont)
