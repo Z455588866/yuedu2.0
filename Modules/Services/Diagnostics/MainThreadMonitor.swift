@@ -118,7 +118,7 @@ final class MainThreadMonitor: @unchecked Sendable {
     #if canImport(Darwin)
     /// 主线程的 mach port，启动时在主线程上记下。抓栈时用它和 task_threads 的结果比对，
     /// 避免依赖 pthread_main_thread_np（Xcode 26 SDK 的 Swift 可见面已拿不到它）。
-    fileprivate static var primedMainMach: thread_act_t = 0
+    fileprivate nonisolated(unsafe) static var primedMainMach: thread_act_t = 0
     /// start() 与 notePhase() 都在主线程上被调用，趁那时记录；记不到则抓栈返回空（只读 best-effort）。
     fileprivate static func primeMainThreadMach() {
         guard primedMainMach == 0, Thread.isMainThread else { return }
