@@ -64,7 +64,7 @@ struct CatVodCloudLoginView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
-                        .background(.ultraThinMaterial)
+                        .clearGlassSurface(in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
                 }
             }
         }
