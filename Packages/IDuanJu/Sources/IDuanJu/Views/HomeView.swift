@@ -366,9 +366,10 @@ struct HomeView: View {
     @State private var aliasDraft = ""
     @State private var pushSearchFolderID: String? = nil
     @State private var homeToast: String? = nil
-    /// Lazy page mounting: only build the active page, its immediate ±1 swipe neighbors, and previously visited pages
-    /// so jumping across tabs or installing a new plugin never instantiates all intermediate pages on the main thread.
-    @State private var visited: Set<HomeSource>
+    /// Lazy page mounting: only build the active page, its immediate ±1 swipe neighbors, and the most
+    /// recently visited pages (LRU, capped below) so jumping across tabs never keeps every page alive
+    /// and loading in the background.
+    @State private var visited: [HomeSource]
     @State private var scrolled: [HomeSource: Bool] = [:]
     @State private var headerSpan: VSpan?
     @State private var safeSpan: VSpan?
@@ -424,6 +425,14 @@ struct HomeView: View {
         return abs(cur - idx) <= 1
     }
 
+    /// 访问过的页 LRU：最多保留最近 3 个（加上当前页与 ±1 邻页约 4~5 个在树上），
+    /// 更早的页销毁，避免全部频道页常驻后台各自拉数据拖慢主线程。
+    private func markVisited(_ s: HomeSource) {
+        visited.removeAll { $0 == s }
+        visited.insert(s, at: 0)
+        if visited.count > 3 { visited.removeLast(visited.count - 3) }
+    }
+
     private func pageCell(_ s: HomeSource) -> some View {
         let firstMediaSource = sources.first {
             switch $0 { case .hongguo, .huangguo, .ai, .site: return true; default: return false }
@@ -473,7 +482,7 @@ struct HomeView: View {
                         scrollSourceKey = source.key
                     }
                     .compatOnChange(of: source) { next in
-                        if !visited.contains(next) { visited.insert(next) }
+                        markVisited(next)
                         if scrollSourceKey != next.key {
                             let prevIdx = scrollSourceKey.flatMap { k in sources.firstIndex(where: { $0.key == k }) }
                             let nextIdx = sources.firstIndex(of: next)
@@ -582,7 +591,7 @@ struct HomeView: View {
         .compatOnChange(of: sourceRevisionToken) { _ in refreshSources() }
         .compatOnChange(of: scrollSourceKey) { nextKey in
             guard let nextKey, nextKey != source.key, let next = sources.first(where: { $0.key == nextKey }) else { return }
-            if !visited.contains(next) { visited.insert(next) }
+            markVisited(next)
             source = next
             if let f = gate.folderContaining(next.key) {
                 gate.setFolderLastActive(f.id, sourceKey: next.key)
@@ -611,7 +620,7 @@ struct HomeView: View {
         let now = HomeSource.all
         if now != sources { sources = now }
         if !now.contains(source), let first = now.first { source = first }
-        if !visited.contains(source) { visited.insert(source) }
+        markVisited(source)
         if scrollSourceKey != source.key { scrollSourceKey = source.key }
     }
 
