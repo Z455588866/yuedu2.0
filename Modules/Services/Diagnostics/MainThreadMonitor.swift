@@ -2,6 +2,11 @@ import Foundation
 import os
 #if canImport(Darwin)
 import Darwin
+// Xcode 26 系列 SDK 把 pthread API 拆进独立模块，Darwin 不再转发；
+// pthread_main_thread_np / pthread_mach_thread_np 需要显式导入。
+#if canImport(pthread)
+import pthread
+#endif
 
 /// 抓主线程调用栈（best-effort，纯只读，子线程安全）。
 ///
