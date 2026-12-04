@@ -83,7 +83,7 @@ final class PluginMusicEngine: ObservableObject {
     var effectiveDuration: Double {
         if let item = player?.currentItem {
             let d = item.duration
-            if d.isFinite, d.seconds > 0 { return d.seconds }
+            if d.isNumeric, d.seconds > 0 { return d.seconds }
             if let range = item.seekableTimeRanges.last?.timeRangeValue {
                 let end = (range.start + range.duration).seconds
                 if end.isFinite, end > 0 { return end }
