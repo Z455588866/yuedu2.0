@@ -149,14 +149,33 @@ private struct ExploreHomeRoot: View {
                                  languages: aggregation.readingLanguages.languages)
     }
 
-    /// The sections drawn, in the reader's languages' order (聚合设置, 5d-3d). Built again on each
-    /// read, several per body: a span, so a main-thread stall during it is named.
+    /// Memo for `groups`: SwiftUI computed properties re-evaluate on every body run,
+    /// and the home's body reads `groups` 2-4 times per pass (carouselID, carouselGroup,
+    /// sectionEntries, ForEach). Building the groups filters every row each time, which
+    /// competed with the glass tab-bar animation for the main thread. Keyed on the rows'
+    /// identity, the aggregation settings and the store's mutation revision (read-state
+    /// hides bump it when a book is marked read).
+    @State private var groupsMemo: (key: String, value: [HomeSectionGroup])?
+
+    private var groupsKey: String {
+        var ids = ""
+        ids.reserveCapacity(model.rows.count * 24)
+        for row in model.rows { ids += row.id + "\u{1F}" }
+        return ids + "|\(String(describing: aggregation.readingLanguages))|\(String(describing: aggregation.hidesRead))|\(store.mutationRevision)"
+    }
+
+    /// The sections drawn, in the reader's languages' order (聚合设置, 5d-3d). Built once per
+    /// inputs change; a span, so a main-thread stall during it is named.
     private var groups: [HomeSectionGroup] {
-        SourcePerfTrace.span("home.groups", "rows=\(model.rows.count)", thresholdMs: 16) {
+        let key = groupsKey
+        if let memo = groupsMemo, memo.key == key { return memo.value }
+        let value = SourcePerfTrace.span("home.groups", "rows=\(model.rows.count)", thresholdMs: 16) {
             let lookup = store.copyLookup()
             return model.groups(in: nil, languages: aggregation.readingLanguages,
                                 readFilter: HomeReadFilter(hides: aggregation.hidesRead, isRead: lookup.isRead))
         }
+        groupsMemo = (key, value)
+        return value
     }
 
     /// The 顶部轮播图's section: the page's first band (`HomePage.carouselSection`); before the
