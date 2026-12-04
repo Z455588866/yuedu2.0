@@ -171,7 +171,9 @@ struct ExploreSurfaceSwitcher: View {
     private var surfaces: [ExploreSurface] { [.catvod, .drama, .music] }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        // 居中、按内容自适应的紧凑玻璃面板（原来贴底、撑满屏宽，显得过大）。
+        // 遮罩仍铺满全屏、点击关闭不变；只有面板本身收窄到 280pt。
+        ZStack(alignment: .center) {
             Color.black.opacity(colorScheme == .dark ? 0.45 : 0.26)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
@@ -218,13 +220,20 @@ struct ExploreSurfaceSwitcher: View {
                 .padding(.top, DSSpacing.xs)
             }
             .padding(DSSpacing.lg)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DSRadius.xl, style: .continuous))
+            // 走全局玻璃总闸的清透玻璃：关总闸/系统降低透明度时自动回退纯色，
+            // iOS 17 也没有材质 API 兼容问题。原来绕过总闸的 .regularMaterial
+            // 在 iOS 26 上呈灰雾，正是用户说的「不是玻璃」。
+            .clearGlassSurface(in: RoundedRectangle(cornerRadius: DSRadius.xl, style: .continuous))
             .overlay {
+                // 只给同色高光，去掉异色硬描边（杂边来源），照 GlassButtonChrome 的模式。
                 RoundedRectangle(cornerRadius: DSRadius.xl, style: .continuous)
-                    .strokeBorder(DSColor.separator.opacity(0.4), lineWidth: 0.5)
+                    .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.10 : 0.38), lineWidth: 0.7)
+                    .allowsHitTesting(false)
             }
-            .padding(.horizontal, DSSpacing.xl)
-            .padding(.bottom, DSSpacing.xl)
+            .clipShape(RoundedRectangle(cornerRadius: DSRadius.xl, style: .continuous))
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.10), radius: 16, y: 6)
+            // frame 必须放在材质/描边之后，否则内部 padding 会把它重新撑宽。
+            .frame(width: 280)
         }
         .transition(.opacity)
     }
