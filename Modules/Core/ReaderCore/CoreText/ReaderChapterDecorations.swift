@@ -115,8 +115,7 @@ struct ReaderCommentPieces {
     /// A card of `content`, on a line of its own, opening `href` when tapped. Empty when the
     /// card cannot be drawn.
     func card(_ content: ReviewCardContent, href: String) async -> NSAttributedString {
-        let font: UIFont = UserReaderFontResolver.selectedPostScriptName
-            .flatMap { UserReaderFontResolver.namedFont($0, size: settings.fontSize) }
+        let font = UIFont(name: UserReaderFontResolver.selectedPostScriptName ?? "", size: settings.fontSize)
             ?? .systemFont(ofSize: settings.fontSize)
         guard let image = await ReviewCardRaster.image(card: content, columnWidth: columnWidth,
                                                        reader: .init(font: font, textColor: textColor)) else {
