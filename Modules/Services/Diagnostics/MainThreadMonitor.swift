@@ -10,8 +10,25 @@ import Darwin
 /// 这样下一次「切后台回来卡」时，日志会直接带上主线程在干什么，不再只有
 /// `no instrumented span`。仅在 arm64 真机生效；模拟器/其它架构返回空。
 private enum MainThreadStackSampler {
+    /// The main thread's Mach port, recorded once from the main thread at launch.
+    /// The sampler runs on the monitor thread, and there is no public API to ask for
+    /// another thread's port — `pthread_main_thread_np` is a C macro that only answers
+    /// "is *this* thread main", so it has to be captured where it is true.
+    #if arch(arm64)
+    private nonisolated(unsafe) static var recordedMainPort: mach_port_t?
+    #endif
+
+    /// Call once on the main thread (from `MainThreadMonitor.start()`).
+    static func recordMainThreadPort() {
+        #if arch(arm64)
+        guard pthread_main_np() != 0 else { return }
+        recordedMainPort = pthread_mach_thread_np(pthread_self())
+        #endif
+    }
+
     static func capture() -> [String] {
         #if arch(arm64)
+        guard let mainMach = recordedMainPort else { return [] }
         var threadCount: mach_msg_type_number_t = 0
         var threads: thread_act_array_t?
         guard task_threads(mach_task_self_, &threads, &threadCount) == KERN_SUCCESS,
@@ -21,7 +38,6 @@ private enum MainThreadStackSampler {
                           vm_address_t(bitPattern: ts),
                           vm_size_t(threadCount) * vm_size_t(MemoryLayout<thread_act_t>.size))
         }
-        let mainMach = pthread_mach_thread_np(pthread_main_thread_np())
         for i in 0..<Int(threadCount) where ts[i] == mainMach {
             return sample(ts[i])
         }
@@ -173,6 +189,8 @@ final class MainThreadMonitor: @unchecked Sendable {
             return state.started
         }
         guard !alreadyStarted else { return }
+        // Remember the main thread's port while we are still on it.
+        MainThreadStackSampler.recordMainThreadPort()
         reportStallFromPreviousRun()
         let thread = Thread { [weak self] in self?.run() }
         thread.name = "com.yuedu.main-thread-monitor"
