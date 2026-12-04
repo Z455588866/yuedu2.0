@@ -10,8 +10,6 @@ struct SourcesView: View {
     @State private var message: String?
     @State private var showAdultManage = false
     @State private var showHomeOrder = false
-    @State private var bufferMB = BufferSettings.megabytes
-    @State private var cacheBytes: Int64 = 0
     @State private var adStrip = HLSAdFilter.enabled
     @State private var engineKind = PlayerEngineSettings.preferred
     @State private var defaultRate: Double = {
@@ -96,7 +94,6 @@ struct SourcesView: View {
         .sheet(isPresented: $showHomeOrder) { HomeSourceOrderSheet() }
         .sheet(isPresented: $showAdultManage) { AdultSourcesManageSheet() }
         .task { if gate.lockEnabled { await gate.unlock() } }
-        .task { cacheBytes = await Task.detached { PrefetchStore.shared.totalBytes() }.value }
     }
 
     private var playback: some View {
@@ -124,14 +121,6 @@ struct SourcesView: View {
                 autoNextDrama = $0
                 UserDefaults.standard.set($0, forKey: "stv.player.autoNextDrama")
             }), icon: "sparkles.tv", subtitle: "追完最后一集后自动衔接下一部推荐短剧")
-            VStack(alignment: .leading, spacing: 12) {
-                DSRowLabel(title: "长视频预缓冲", icon: "arrow.down.circle", subtitle: "播放时从当前位置向后预先下载到本机，弱网下拖动/连续观看更流畅；短剧仍按预加载后续 3–4 集")
-                SegmentedTabs(items: BufferSettings.options, selection: $bufferMB, label: { BufferSettings.label($0) }, idPrefix: "settings.prebuffer")
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("settings.prebuffer")
-                    .compatOnChange(of: bufferMB) { v in BufferSettings.megabytes = v }
-            }
-            .dsRow(vertical: 14)
             DSToggleRow("去广告", isOn: Binding(get: { adStrip }, set: { adStrip = $0; HLSAdFilter.enabled = $0 }), icon: "nosign",
                         subtitle: "去掉 HLS 片源里插播的广告片段（adjump、异域名短片段、AES 片源中的明文短片段、重复片段）；不会整段丢弃正片的分段标记")
                 .accessibilityIdentifier("settings.adstrip")
@@ -143,13 +132,6 @@ struct SourcesView: View {
                     .accessibilityIdentifier("settings.engine")
             }
             .dsRow(vertical: 14)
-            DSRow("清空预缓冲缓存", icon: "externaldrive.badge.xmark", subtitle: "上限 2GB", value: ByteCountFormatter.string(fromByteCount: cacheBytes, countStyle: .file)) {
-                Task {
-                    PrefetchStore.shared.clearAll()
-                    cacheBytes = await Task.detached { PrefetchStore.shared.totalBytes() }.value
-                    message = "已清空预缓冲缓存"
-                }
-            }
         }
     }
 
