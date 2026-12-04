@@ -940,7 +940,7 @@ struct VideoAdjustBadge: View {
         .foregroundStyle(DSColor.textOnFixedFill)
         .padding(.horizontal, DSSpacing.lg)
         .padding(.vertical, DSSpacing.sm)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: DSRadius.md))
+        .clearGlassSurface(in: RoundedRectangle(cornerRadius: DSRadius.md, style: .continuous))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
