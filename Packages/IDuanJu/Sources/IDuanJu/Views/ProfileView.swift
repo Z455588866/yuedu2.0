@@ -96,17 +96,6 @@ struct ProfileView: View {
                 subtitle: "导入 .idjbackup 无损合并恢复"
             ) { Task { await importBackup() } }
         }
-        DSSection("维护", separatorInset: 58) {
-            maintenance("重启插件运行时", "arrow.counterclockwise") {
-                PluginRuntime.unloadAll()
-                message = "已重载所有插件运行时"
-            }
-            maintenance("清空封面缓存", "photo.stack") { await CoverStore.shared.clear(); message = "封面缓存已清空" }
-            maintenance("清空播放缓存", "trash") {
-                await Task.detached { try? FileManager.default.removeItem(at: EpisodePlaybackLoader.cacheDir) }.value
-                message = "播放缓存已清空"
-            }
-        }
     }
 
     private var versionFooter: some View {
@@ -117,10 +106,6 @@ struct ProfileView: View {
     static var versionText: String {
         let i = Bundle.main.infoDictionary
         return "i短剧 \(i?["CFBundleShortVersionString"] as? String ?? "") (\(i?["CFBundleVersion"] as? String ?? ""))"
-    }
-
-    private func maintenance(_ t: String, _ icon: String, _ action: @escaping () async -> Void) -> some View {
-        DSRow(t, icon: icon) { Task { await action() } }
     }
 
     private func exportBackup() async {
