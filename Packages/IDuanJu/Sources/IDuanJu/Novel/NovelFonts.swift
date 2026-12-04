@@ -168,7 +168,7 @@ final class NovelFonts: ObservableObject {
     /// Cached by "id@size@bold": NovelPager calls this per chapter layout, and every
     /// `UIFont(name:)` on a process-registered font makes FontParser re-open the file
     /// (getattrlist → CGFontCreateWithPathAndName). NSCache is thread-safe.
-    private static let fontCache = NSCache<NSString, UIFont>()
+    private nonisolated(unsafe) static let fontCache = NSCache<NSString, UIFont>()
     nonisolated static func font(_ id: String, size: CGFloat, bold: Bool = false) -> UIFont {
         let key = "\(id)@\(Int(size.rounded()))@\(bold)" as NSString
         if let hit = fontCache.object(forKey: key) { return hit }
