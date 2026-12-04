@@ -1,5 +1,87 @@
 import Foundation
 import os
+#if canImport(Darwin)
+import Darwin
+
+/// 抓主线程调用栈（best-effort，纯只读，子线程安全）。
+///
+/// 只读取主线程寄存器 + 沿 frame pointer 链回溯，dladdr 符号化；不 suspend 主线程、
+/// 不改任何线程状态。任何一步失败就返回已收集到的帧（可能为空），绝不影响主流程。
+/// 这样下一次「切后台回来卡」时，日志会直接带上主线程在干什么，不再只有
+/// `no instrumented span`。仅在 arm64 真机生效；模拟器/其它架构返回空。
+private enum MainThreadStackSampler {
+    static func capture() -> [String] {
+        #if arch(arm64)
+        var threadCount: mach_msg_type_number_t = 0
+        var threads: thread_act_array_t?
+        guard task_threads(mach_task_self_, &threads, &threadCount) == KERN_SUCCESS,
+              let ts = threads else { return [] }
+        defer {
+            vm_deallocate(mach_task_self_,
+                          vm_address_t(bitPattern: ts),
+                          vm_size_t(threadCount) * vm_size_t(MemoryLayout<thread_act_t>.size))
+        }
+        let mainMach = pthread_mach_thread_np(pthread_main_thread_np())
+        for i in 0..<Int(threadCount) where ts[i] == mainMach {
+            return sample(ts[i])
+        }
+        return []
+        #else
+        return []
+        #endif
+    }
+
+    #if arch(arm64)
+    private static func sample(_ thread: thread_act_t) -> [String] {
+        var state = arm_thread_state64_t()
+        var count = mach_msg_type_number_t(
+            MemoryLayout<arm_thread_state64_t>.size / MemoryLayout<UInt32>.size)
+        let ok = withUnsafeMutablePointer(to: &state) { ptr -> kern_return_t in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
+                thread_get_state(thread, ARM_THREAD_STATE64, intPtr, &count)
+            }
+        }
+        guard ok == KERN_SUCCESS else { return [] }
+
+        var fp = UInt(state.__fp)
+        var addresses: [UInt] = [UInt(state.__pc)]
+        for _ in 0..<32 {
+            guard fp != 0,
+                  let lr = readWord(at: fp + 8),
+                  let prev = readWord(at: fp),
+                  prev > fp else { break }
+            addresses.append(lr)
+            fp = prev
+        }
+        return addresses.map(symbolize)
+    }
+
+    /// 用 vm_read_overwrite 安全读取，地址无效时返回 nil 而不是崩溃。
+    private static func readWord(at address: UInt) -> UInt? {
+        var word: UInt = 0
+        var outSize: vm_size_t = vm_size_t(MemoryLayout<UInt>.size)
+        let kr = withUnsafeMutableBytes(of: &word) { buf -> kern_return_t in
+            vm_read_overwrite(mach_task_self_,
+                              vm_address_t(address),
+                              vm_size_t(MemoryLayout<UInt>.size),
+                              vm_address_t(bitPattern: buf.baseAddress),
+                              &outSize)
+        }
+        return kr == KERN_SUCCESS && outSize == vm_size_t(MemoryLayout<UInt>.size) ? word : nil
+    }
+
+    private static func symbolize(_ address: UInt) -> String {
+        var info = Dl_info()
+        if dladdr(UnsafeRawPointer(bitPattern: address), &info) != 0,
+           let name = info.dli_sname {
+            let offset = address - UInt(bitPattern: info.dli_saddr)
+            return "\(String(cString: name)) + \(offset)"
+        }
+        return String(format: "0x%lx", address)
+    }
+    #endif
+}
+#endif
 
 /// What the main thread is doing right now, as named by the synchronous `SourcePerfTrace`
 /// spans it is inside (innermost last). Lock-protected so the monitor thread can read it.
@@ -64,6 +146,10 @@ final class MainThreadMonitor: @unchecked Sendable {
         var lastMeasuredSeconds: Double
         var build: String
         var wallClock: Date
+        /// 卡住瞬间抓到的主线程调用栈符号（best-effort，可能为空）。
+        /// 用 optional：升级后旧版本写的 marker 没有这两个字段，也能正常解码。
+        var stackAtStart: [String]?
+        var stackLatest: [String]?
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -154,13 +240,18 @@ final class MainThreadMonitor: @unchecked Sendable {
                 guard waited - open.lastMeasuredSeconds >= 1 else { return .none }
                 open.lastMeasuredSeconds = waited
                 open.activitiesLatest = MainThreadActivity.snapshot()
+                // 主线程此刻正卡住：从监控线程抓它的调用栈（纯只读，不会加重卡顿）。
+                let stack = MainThreadStackSampler.capture()
+                if !stack.isEmpty { open.stackLatest = stack }
                 state.openStall = open
                 return .update(open)
             }
             let activities = MainThreadActivity.snapshot()
+            let stack = MainThreadStackSampler.capture()
             let open = OpenStall(
                 startedAt: sent, activitiesAtStart: activities, activitiesLatest: activities,
-                phase: state.phase, lastMeasuredSeconds: waited, build: Self.build, wallClock: Date()
+                phase: state.phase, lastMeasuredSeconds: waited, build: Self.build, wallClock: Date(),
+                stackAtStart: stack, stackLatest: stack
             )
             state.openStall = open
             return .open(open)
@@ -223,6 +314,11 @@ final class MainThreadMonitor: @unchecked Sendable {
         if stall.activitiesLatest != stall.activitiesAtStart {
             let latest = stall.activitiesLatest.isEmpty ? "none" : stall.activitiesLatest.joined(separator: " > ")
             text += " · later \(latest)"
+        }
+        // 卡顿时抓到的主线程调用栈：日志里直接看到卡在哪一行，不再只有 no instrumented span。
+        let stack = (stall.stackLatest ?? stall.stackAtStart) ?? []
+        if !stack.isEmpty {
+            text += " · stack: " + stack.prefix(10).joined(separator: " | ")
         }
         return text
     }
