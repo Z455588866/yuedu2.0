@@ -1515,15 +1515,29 @@ struct ReadingHomeView: View {
     /// Day-set of every session's start, memoized per sessions change. `hasRead(on:)`
     /// and the streaks used to linear-scan all sessions per call and were called dozens
     /// of times per body; the set is built once and membership is O(1).
-    @State private var readDayStamp: (sessionsID: ObjectIdentifier, days: Set<Date>)?
+    ///
+    /// ⚠️ Key 不能用 `ObjectIdentifier(sessions as NSArray)`：Swift 数组桥接成 NSArray
+    /// 时每次都会分配新对象，身份永不相同，缓存永远不命中——于是连续天数那个最多
+    /// 400 次的循环里，每一次 `hasRead` 都全量重建 Set，几千个 session × 400 次的
+    /// `Calendar.startOfDay` 直接把主线程卡死 9~19 秒（watchdog 杀进程）。用 O(1)
+    /// 指纹代替：会话只追加、不乱序，count + 首尾日期足以区分两次改动之间。
+    @State private var readDayStamp: (fingerprint: String, days: Set<Date>)?
+
+    private var sessionsFingerprint: String {
+        let s = stats.sessions
+        let first = s.first?.startDate.timeIntervalSinceReferenceDate ?? -1
+        let last = s.last?.startDate.timeIntervalSinceReferenceDate ?? -1
+        return "\(s.count)|\(first)|\(last)"
+    }
 
     private var readDays: Set<Date> {
         let cal = Calendar.current
-        if let stamp = readDayStamp, stamp.sessionsID == ObjectIdentifier(stats.sessions as NSArray) {
+        let fp = sessionsFingerprint
+        if let stamp = readDayStamp, stamp.fingerprint == fp {
             return stamp.days
         }
         let days = Set(stats.sessions.map { cal.startOfDay(for: $0.startDate) })
-        readDayStamp = (ObjectIdentifier(stats.sessions as NSArray), days)
+        readDayStamp = (fp, days)
         return days
     }
 
@@ -1545,7 +1559,7 @@ struct ReadingHomeView: View {
 
     private var longestStreak: Int {
         let cal = Calendar.current
-        let days = Set(stats.sessions.map { cal.startOfDay(for: $0.startDate) }).sorted()
+        let days = readDays.sorted()
         var best = 0, run = 0
         var prev: Date?
         for day in days {
