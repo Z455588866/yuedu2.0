@@ -1262,7 +1262,7 @@ struct NodeAttributedStringRenderer: Sendable {
         for family in candidateFamilies {
             let trimmed = family.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "'\"")))
             guard !trimmed.isEmpty else { continue }
-            if let font = UIFont(name: trimmed, size: size) {
+            if let font = UserReaderFontResolver.namedFont(trimmed, size: size) {
                 let withTraits = applyTraits(to: font, bold: bold, italic: italic, size: size)
                 let descriptor = withTraits.fontDescriptor.addingAttributes(NodeAttributedStringRenderer.cascadeAttributes(size: size))
                 return addFontFallbacks(to: UIFont(descriptor: descriptor, size: size), size: size)
@@ -1504,7 +1504,7 @@ struct NodeAttributedStringRenderer: Sendable {
             }
             guard !alt.isEmpty else { return NSAttributedString() }
             var attrs = ctx.baseAttributes
-            let altFont = UIFont(name: ctx.font.fontName, size: ctx.font.pointSize - 1)
+            let altFont = UserReaderFontResolver.namedFont(ctx.font.fontName, size: ctx.font.pointSize - 1)
                 ?? UIFont.italicSystemFont(ofSize: ctx.font.pointSize - 1)
             attrs[.font] = altFont
             return NSAttributedString(string: "[\(alt)]\n", attributes: attrs)
