@@ -30,29 +30,26 @@ enum UserFontStorageError: LocalizedError {
 final class UserFontStorageManager: Sendable {
     static let shared = UserFontStorageManager()
 
-    /// Font work runs off the main thread: see `prepareFontsOnLaunch`. `userInitiated` so
-    /// the faces are ready by the time the reader can be opened, without ever blocking the
-    /// first frame.
-    private static let launchQueue = DispatchQueue(label: "yd.fonts.launch", qos: .userInitiated)
+    /// Serialises CoreText registration. `CTFontManagerRegisterFontsForURL` is not
+    /// documented as thread-safe, and a cover/icon import path can still reach it from a
+    /// background queue — the two must not touch the font manager at the same time. Held
+    /// only around the call itself.
+    private static let registrationLock = NSLock()
 
-    /// Everything the app needs from the fonts directory at launch, in one background pass:
-    /// drop superseded copies, register every face, then validate the reader's choice on main.
+    /// Everything the app needs from the fonts directory at launch: drop superseded copies,
+    /// then register every face.
     ///
-    /// `CTFontManagerRegisterFontsForURL` with `.process` scope does not survive a relaunch, so
-    /// every cold start re-opens and parses each file — hundreds of ms for a 13–28 MB Chinese
-    /// `.ttc`. Done synchronously in `init` this showed up as `__getattrlist` +
-    /// `FPFontCreateWithPathAndName` blocking the main thread for seconds before the first
-    /// frame. The validation must run *after* registration: asked too early, `UIFont(name:)`
-    /// fails for a face that merely has not been registered yet, and the reader's chosen font
-    /// gets cleared.
+    /// Kept synchronous, before the first frame, exactly as 2.5(53) did. Moving it off-main
+    /// looks tempting — `FPFontCreateWithPathAndName` can cost hundreds of ms for a 13–28 MB
+    /// `.ttc` — but it changes what the reader sees: the first frame would draw with the
+    /// system fallback and the chosen face would pop in later. That is a regression, not a
+    /// fix, and it was never the source of the stalls: `.persistent` registration survives a
+    /// relaunch, so a warm start re-registers in microseconds; the expensive part was the
+    /// repeated `UIFont(name:)` *lookups* during rendering, which are cached now
+    /// (`GlobalAppTypography`, `UserReaderFontResolver`, `NovelFonts`).
     func prepareFontsOnLaunch(userFonts: [UserFontInfo]) {
-        Self.launchQueue.async { [self] in
-            removeSupersededCopies(keeping: userFonts)
-            registerAllOnLaunch()
-            Task { @MainActor in
-                GlobalSettings.shared.validateGlobalFontSelection()
-            }
-        }
+        removeSupersededCopies(keeping: userFonts)
+        registerAllOnLaunch()
     }
 
     /// Fonts this app will import. TTC is a TrueType collection: `CoreText` reads one
@@ -196,12 +193,6 @@ final class UserFontStorageManager: Sendable {
             AppLogger.error("UserFontStorage could not delete \(url.lastPathComponent)", error: error)
         }
     }
-
-    /// Serialises CoreText registration. `CTFontManagerRegisterFontsForURL` is not
-    /// documented as thread-safe, and launch registration now runs on a background queue
-    /// while an import/delete can still land on the main thread — the two must not touch
-    /// the font manager at the same time. Held only around the call itself.
-    private static let registrationLock = NSLock()
 
     /// Undoes `registerFont(at:)` in whichever scope it took. The other scope reports
     /// the URL as not registered, which is the expected outcome, not a failure.

@@ -207,11 +207,13 @@ struct yuedu_appApp: App {
                 + "browserEnabled=\(BrowserLayoutFeature.browserEnabled)"
         )
         #endif
-        // 字体注册 / 重复副本清理 / 字体选择校验整体挪到后台串行队列（见
-        // `prepareFontsOnLaunch`）。三项都是磁盘 + CoreText 工作，`.process` 作用域每次
-        // 冷启动都必须重来；以前在 init 里同步做，导入过中文 TTC 的机器上会被
-        // `__getattrlist` / `FPFontCreateWithPathAndName` 拖住数秒，是首屏变慢的直接来源。
+        // 字体：清重复副本 + 注册全部字体，仍在首帧前同步做完（与 2.5(53) 一致），
+        // 这样第一帧画的就是用户选的字体，不会先闪一下系统字体。`.persistent` 注册跨
+        // 启动保留，热启动时这一步是微秒级；真正贵的是渲染期间反复的 `UIFont(name:)`
+        // 解析（每次都重开 13–28MB 文件，400–600ms），已由各字体缓存解决。
         UserFontStorageManager.shared.prepareFontsOnLaunch(userFonts: GlobalSettings.shared.userFonts)
+        // 字体选择校验：只比对字体清单（便宜），文件是否真的能解析交给后台复核。
+        GlobalSettings.shared.validateGlobalFontSelection()
         GlobalSettings.shared.loadInitialReaderStyleAssetRevision()
 
         // 把用户导入的弹幕源接进 i短剧播放器：播放器现成的弹幕按钮会据此点亮，

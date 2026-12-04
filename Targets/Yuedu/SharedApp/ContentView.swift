@@ -104,9 +104,7 @@ struct ContentView: View {
     private var typographyRefreshID: String {
         // 全局玻璃总闸切换时也要重刷 UIKit 底栏外观（关掉玻璃时恢复系统默认底栏），
         // 否则 appearance 只在字体变化时才 apply，开关当场不生效。参考待改清单第 13 条。
-        // `typographyRevision` 也在内：字体是在首帧之后于后台注册完成的，那时名字没变，
-        // 只有版本号会 bump —— 底栏要靠这一次重跑才能拿到真正可解析的字体。
-        "\(drawnGlobalFont ?? "system")|\(dynamicTypeSize)|\(isBoldTextOn)|\(gs.interfaceFrostedGlass)|\(gs.typographyRevision)"
+        "\(drawnGlobalFont ?? "system")|\(dynamicTypeSize)|\(isBoldTextOn)|\(gs.interfaceFrostedGlass)"
     }
 
     var body: some View {

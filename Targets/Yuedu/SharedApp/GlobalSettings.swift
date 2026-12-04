@@ -1699,22 +1699,28 @@ class GlobalSettings {
         return selectedGlobalFontPostScript
     }
 
+    /// Runs before the first frame, so the chosen face is drawn from the start — no system
+    /// fallback flash. The membership check is what makes it cheap: the expensive part used
+    /// to be `UIFont(name:)`, which re-parses the whole 13–28 MB file for a dynamically
+    /// registered face (400–600 ms, measured), so it moves to a background double-check.
     func validateGlobalFontSelection() {
         guard let selectedGlobalFontPostScript else { return }
-        guard userFonts.contains(where: { $0.postScriptName == selectedGlobalFontPostScript }),
-              UIFont(name: selectedGlobalFontPostScript, size: 17) != nil else {
+        guard userFonts.contains(where: { $0.postScriptName == selectedGlobalFontPostScript }) else {
             self.selectedGlobalFontPostScript = nil
             return
         }
-        // Registration now finishes off-main after the first frame (see
-        // `UserFontStorageManager.prepareFontsOnLaunch`), so the first pass drew the system
-        // fallback for a face that simply was not registered yet. Bumping the revision is
-        // what actually swaps it in: every `GlobalAppTypography` builder reads it, and
-        // `ContentView`'s `typographyRefreshID` includes it so the UIKit chrome
-        // (tab bar / navigation bar) re-applies with the now-resolvable face. Re-assigning
-        // the same name would not: `@Observable` does notify, but `drawnGlobalFont` keeps
-        // its value, so the `.onChange` that bumps the revision never fires.
-        typographyDidChange()
+        // The file may have been removed from the Files app while the record stayed. That is
+        // rare and not worth half a second of launch time, so it is verified off-main and the
+        // selection is cleared only if the face really cannot be resolved.
+        let name = selectedGlobalFontPostScript
+        Task.detached(priority: .utility) {
+            guard UIFont(name: name, size: 17) == nil else { return }
+            await MainActor.run {
+                if GlobalSettings.shared.selectedGlobalFontPostScript == name {
+                    GlobalSettings.shared.selectedGlobalFontPostScript = nil
+                }
+            }
+        }
     }
     var userFonts: [UserFontInfo] {
         didSet {
