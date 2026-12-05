@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import os
 
 /// 54pt circular-art optical liquid-glass MiniPlayer floating above iDuanJu's Tab bar (or bottom-right on iPad).
 ///
@@ -128,33 +129,20 @@ struct MusicMiniPlayerBar: View {
     // MARK: 收起态小胶囊
 
     private func collapsedBar(_ track: MusicTrack) -> some View {
-        HStack(spacing: 2) {
-            Button {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) { collapsed = false }
-            } label: {
-                artwork(track, side: 30)
-                    .frame(width: 34, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("展开播放条")
-
-            Button { player.togglePlayPause() } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(YMTheme.fg(scheme))
-                    .frame(width: 34, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("music_mini_collapsed_play_pause")
+        // 收起态只保留圆形封面（去掉暂停键），单击展开播放条、长按关闭。
+        Button {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) { collapsed = false }
+        } label: {
+            artwork(track, side: 38)
+                .contentShape(Circle())
         }
-        .padding(.horizontal, 4)
-        .frame(height: 42)
+        .buttonStyle(.plain)
+        .accessibilityLabel("展开播放条")
+        .frame(width: 44, height: 44)
         .background {
-            YMDockSurface(shape: Capsule(style: .continuous))
+            YMDockSurface(shape: Circle())
         }
-        .contentShape(Capsule(style: .continuous))
+        .contentShape(Circle())
         .offset(x: pillOffset.width + pillDrag.width, y: pillOffset.height + pillDrag.height)
         // 拖动移动位置（不展开），点击封面才展开；长按关闭。
         .simultaneousGesture(pillDragGesture)
@@ -190,11 +178,18 @@ struct MusicMiniPlayerBar: View {
                 pillDrag = value.translation
             }
             .onEnded { value in
-                let w = UIScreen.main.bounds.width
+                let screen = UIScreen.main.bounds
+                let w = screen.width
                 var x = pillOffset.width + value.translation.width
                 var y = pillOffset.height + value.translation.height
-                x = min(0, max(-(w - 96), x))
-                y = min(140, max(-280, y))
+                x = min(0, max(-(w - 60), x))
+                // The bar is anchored near the screen bottom. Negative y moves it up.
+                // Previously capped at -280pt, which kept it in the lower half on tall
+                // screens. Now let it travel from just under the top safe area down to
+                // its resting spot, so it can sit anywhere in the upper half too.
+                let topY = -(screen.height - 160)   // up to near the top safe area
+                let bottomY: CGFloat = 140          // a little below its resting spot
+                y = min(bottomY, max(topY, y))
                 withAnimation(.spring(response: 0.30, dampingFraction: 0.82)) {
                     pillOffset = CGSize(width: x, height: y)
                     pillDrag = .zero
@@ -1034,27 +1029,50 @@ struct MusicNowPlayingView: View {
 private struct NowPlayingScrubberView: View {
     @ObservedObject var clock: MusicPlaybackClock
     let onSeek: (Double) -> Void
-    @State private var scrubbing = false
-    @State private var scrubValue: Double = 0
+    /// nil = not dragging; otherwise the absolute second under the finger. A custom
+    /// DragGesture bar (rather than native UISlider) is used because the 0.25 s clock
+    /// ticks rebuild the body and yank UISlider's thumb back, which read as "drag does
+    /// nothing". Owning the drag here makes the thumb purely finger-driven.
+    @State private var dragSec: Double? = nil
+    private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "STV", category: "music")
 
     var body: some View {
-        let dur = max(1, clock.duration)
-        let shown = scrubbing ? scrubValue : clock.currentTime
+        let dur = clock.duration.isFinite ? max(1, clock.duration) : 1
+        let shown = min(max(dragSec ?? clock.currentTime, 0), dur)
         VStack(spacing: 6) {
-            Slider(
-                value: Binding(
-                    get: { shown },
-                    set: { v in scrubbing = true; scrubValue = v }
-                ),
-                in: 0...dur,
-                onEditingChanged: { editing in
-                    if !editing {
-                        onSeek(scrubValue)
-                        scrubbing = false
-                    }
+            GeometryReader { geo in
+                let w = max(1, geo.size.width)
+                let ratio = CGFloat(shown / dur)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.22)).frame(height: 4)
+                    Capsule().fill(Color.white).frame(width: w * ratio, height: 4)
+                    Circle().fill(.white).frame(width: 14, height: 14)
+                        .offset(x: w * ratio - 7)
                 }
-            )
-            .tint(.white)
+                .frame(height: 28, alignment: .center)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { g in
+                            if dragSec == nil {
+                                Self.log.notice("[MusicScrub-DIAG] drag-enter dur=\(dur, privacy: .public)")
+                                clock.isScrubbing = true
+                            }
+                            let p = min(max(0, g.location.x / w), 1)
+                            dragSec = Double(p) * dur
+                        }
+                        .onEnded { g in
+                            let p = min(max(0, g.location.x / w), 1)
+                            let target = min(max(Double(p) * dur, 0), dur)
+                            dragSec = nil
+                            clock.isScrubbing = false
+                            Self.log.notice("[MusicScrub-DIAG] drag-end target=\(target, privacy: .public)")
+                            onSeek(target)
+                        }
+                )
+            }
+            .frame(height: 28)
+            .onDisappear { clock.isScrubbing = false }
 
             HStack {
                 Text(fmtTime(shown))
