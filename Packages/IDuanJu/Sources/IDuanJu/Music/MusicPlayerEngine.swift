@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 import UIKit
+import os
 
 enum MusicPlayMode: String, CaseIterable {
     case loopAll
@@ -45,11 +46,17 @@ enum MusicPlayMode: String, CaseIterable {
 final class MusicPlaybackClock: ObservableObject {
     @Published var currentTime: Double = 0
     @Published var duration: Double = 0
+    /// True while the user drags the progress bar. The 0.25 s time observer must not
+    /// overwrite `currentTime` during a drag — doing so yanks the thumb back and reads
+    /// as "dragging does nothing". Cleared on seek completion / drag end.
+    @Published var isScrubbing = false
 }
 
 @MainActor
 final class MusicPlayerEngine: ObservableObject {
     static let shared = MusicPlayerEngine()
+
+    static let musicLog = Logger(subsystem: Bundle.main.bundleIdentifier ?? "STV", category: "music")
 
     let clock = MusicPlaybackClock()
 
@@ -224,9 +231,25 @@ final class MusicPlayerEngine: ObservableObject {
     }
 
     func seek(to seconds: Double) {
-        let clamped = min(max(0, seconds), max(clock.duration, 1))
+        let d = clock.duration.isFinite ? max(1, clock.duration) : 1
+        let clamped = min(max(0, seconds), d)
+        Self.musicLog.notice("[MusicScrub-DIAG] seek in=\(seconds, privacy: .public) dur=\(d, privacy: .public) clamped=\(clamped, privacy: .public)")
         clock.currentTime = clamped
-        player.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600))
+        player.seek(
+            to: CMTime(seconds: clamped, preferredTimescale: 600),
+            toleranceBefore: CMTime(seconds: 0.15, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.15, preferredTimescale: 600)
+        ) { [weak self] finished in
+            guard finished, let self else { return }
+            Task { @MainActor in
+                // Re-sync to the real playhead; a stale 0.25 s tick between seek and here
+                // is exactly what made the progress jump back after a drag.
+                let actual = self.player.currentTime().seconds
+                if actual.isFinite, actual >= 0 { self.clock.currentTime = actual }
+                self.updateActiveLyric(at: self.clock.currentTime)
+                self.updateLockScreenInfo()
+            }
+        }
         updateActiveLyric(at: clamped)
         updateLockScreenInfo()
     }
@@ -678,7 +701,9 @@ final class MusicPlayerEngine: ObservableObject {
 
     private func onTimeTick(_ sec: Double) {
         guard sec.isFinite, sec >= 0 else { return }
-        if isPlaying || abs(clock.currentTime - sec) >= 0.25 {
+        // While the user drags the scrubber, the 0.25 s observer still reports the OLD
+        // playhead. Writing it back fights the finger and makes the thumb snap back.
+        if !clock.isScrubbing, isPlaying || abs(clock.currentTime - sec) >= 0.25 {
             if abs(clock.currentTime - sec) >= 0.05 {
                 clock.currentTime = sec
             }
