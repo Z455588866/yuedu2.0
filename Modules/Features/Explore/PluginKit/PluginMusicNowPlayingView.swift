@@ -13,12 +13,20 @@ struct PluginMusicNowPlayingView: View {
     @State private var showEQ = false
     @State private var showSleep = false
     @State private var showTranslation = true
-    @State private var dragProgress: Double?
+    /// Absolute playhead seconds owned by the view while the thumb is being dragged.
+    /// Using seconds (not a 0...1 fraction) keeps the scrubber on the exact same unit as
+    /// lyric taps, so both go through `seek(to:)` — no stale/zero duration re-resolution.
+    @State private var scrubTime: Double?
     @State private var toast: String?
     @State private var artistRef: PluginMusicArtistRef?
     @State private var albumRef: PluginMusicAlbumRef?
 
-    private var displayProgress: Double { dragProgress ?? engine.progress }
+    private var displayTime: Double { scrubTime ?? engine.currentTime }
+    private var displayProgress: Double {
+        let d = engine.effectiveDuration
+        guard d > 0 else { return 0 }
+        return min(max(displayTime / d, 0), 1)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -284,20 +292,28 @@ struct PluginMusicNowPlayingView: View {
         VStack(spacing: 4) {
             Slider(value: Binding(
                 get: { displayProgress },
-                set: { dragProgress = $0 }
+                set: { p in
+                    // Store ABSOLUTE seconds, resolved from the duration once at drag time,
+                    // so the value we seek to on release is identical to what the thumb shows
+                    // and to what a lyric tap would pass. No fraction re-resolution later.
+                    let d = engine.effectiveDuration
+                    scrubTime = min(max(p, 0), 1) * d
+                }
             ), in: 0...1, onEditingChanged: { editing in
-                // Pass the fraction, not `p * duration`: for streams whose item duration
-                // is indefinite that product is 0 and every drag sought back to the start.
-                // The engine resolves the real seconds (finite duration → seekable range →
-                // metadata) inside seek(progress:).
-                if !editing, let p = dragProgress { engine.seek(progress: p) }
-                if !editing { dragProgress = nil }
+                if editing {
+                    engine.beginScrub()          // freeze observer + pause (QA1820)
+                    scrubTime = engine.currentTime
+                } else {
+                    // Hand the exact absolute position to the same entry the lyrics use.
+                    engine.endScrub(at: scrubTime ?? engine.currentTime)
+                    scrubTime = nil
+                }
             }) {
                 Text(localized("播放进度"))
             }
             .tint(.white)
             HStack {
-                Text(formatTime(displayProgress * engine.effectiveDuration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
+                Text(formatTime(displayTime)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
                 Spacer()
                 Text(formatTime(engine.effectiveDuration)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7))
             }
