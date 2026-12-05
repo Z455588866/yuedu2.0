@@ -116,6 +116,9 @@ final class PluginMusicEngine: ObservableObject {
     /// cancel the in-flight seek and leave the playhead stuck. Stored as Double (not
     /// CMTime) to stay trivially Sendable under Swift 6 strict concurrency.
     private var chaseTime: Double?
+    /// A scrub gesture is in progress. The 0.25 s time observer must not write the old
+    /// playhead back into `currentTime` while the user drags, or the thumb snaps back.
+    private var isScrubbing = false
     private static let favoritesKey = "plugin.music.favorites"
 
     private init() {
@@ -251,6 +254,22 @@ final class PluginMusicEngine: ObservableObject {
     /// through `effectiveDuration` (finite item duration → seekable range → metadata seed).
     func seek(progress fraction: Double) {
         seek(to: min(max(fraction, 0), 1) * effectiveDuration)
+    }
+
+    /// Called when the user starts dragging the scrubber. Freeze observer write-back and
+    /// pause so the drag is not fighting playback (Apple QA1820). The thumb is driven by
+    /// the view's local value until `endScrub`.
+    func beginScrub() {
+        isScrubbing = true
+        if isPlaying { player?.pause() }
+    }
+
+    /// Called when the drag ends. `seconds` is the absolute position the thumb is at — the
+    /// same unit the lyric tap uses — so it goes straight through `seek(to:)` with no
+    /// ratio/duration re-resolution that could land on a stale or zero duration.
+    func endScrub(at seconds: Double) {
+        isScrubbing = false
+        seek(to: max(0, seconds))
     }
 
     /// Seek to an absolute position, following Apple QA1820 "smooth scrubbing":
@@ -496,6 +515,7 @@ final class PluginMusicEngine: ObservableObject {
         // playhead/time into the new one (切歌、换源、stop 都走这里).
         seekToken += 1
         isSeeking = false
+        isScrubbing = false
         chaseTime = nil
         if let player, let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
@@ -510,7 +530,8 @@ final class PluginMusicEngine: ObservableObject {
     private func onTime(_ t: Double) {
         // QA1820: while a seek chain is settling the observer still reports the OLD
         // playhead. Writing it back is exactly what made the handle snap back.
-        guard !isSeeking else { return }
+        // Same during an active drag — the view owns the thumb until endScrub.
+        guard !isSeeking, !isScrubbing else { return }
         currentTime = t
         if let item = player?.currentItem {
             let d = item.duration.seconds
